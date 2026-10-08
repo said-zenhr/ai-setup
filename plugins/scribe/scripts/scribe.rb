@@ -26,6 +26,17 @@ def body_of(content)
   content.sub(/\A---\n.*?\n---\n/m, "")
 end
 
+# Tickets, PRs and advisories must be links. Anything already inside a link, code span or URL is fine,
+# and YAML lines (`tickets:` lists, `key: value`) are data, not prose.
+REF_PROTECT = /```.*?```|`[^`\n]*`|!?\[[^\]\n]*\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|<[^>\n]*>|https?:\/\/\S+/m
+JIRA_KEYS = %w[ABC].freeze
+BARE_REF = /\b(?:#{JIRA_KEYS.join('|')}|CVE-\d{4}|PYSEC-\d{4})-\d+\b|\bPRs?\s+#?\d+|(?<![\w\/#!\[&])#\d+\b(?![-\w])|\b(?:app|web)[#!]\d+\b/
+
+def bare_refs(content)
+  prose = body_of(content).lines.reject { |l| l =~ /\A\s*(-\s+\S+\s*|[\w-]+:.*)\z/ }.join
+  prose.split(REF_PROTECT).flat_map { |s| s.scan(BARE_REF) }.uniq
+end
+
 def kind_of(path, content)
   return "session" if path.include?("/Sessions/")
   return "meeting" if content =~ /\[\[Meetings\]\]/ || path.include?("/Meetings/")
@@ -48,6 +59,12 @@ def cmd_gate
   problems << "over word budget: #{words}/#{budget} words for a #{kind} note — distill, don't transcribe" if words > budget
   if %w[evergreen session meeting].include?(kind) && content.scan(/\[\[[^\]]+\]\]/).size < 2
     problems << "fewer than 2 [[wikilinks]] — no orphan notes; link people/projects/concepts (unresolved links are fine)"
+  end
+  refs = bare_refs(content)
+  unless refs.empty?
+    problems << "unlinked references #{refs.first(5).join(', ')} — link every ticket, PR and page: " \
+                "[ABC-1](https://example.atlassian.net/browse/ABC-1), [#12](https://github.com/acme/app/pull/12), " \
+                "[web!3](https://bitbucket.org/acme/web/pull-requests/3), [Page title](confluence url)"
   end
   return if problems.empty?
 
