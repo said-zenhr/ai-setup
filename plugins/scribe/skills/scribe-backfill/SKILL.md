@@ -70,12 +70,16 @@ Merge, dedupe (a PR + its Jira ticket + its Slack thread = ONE event), then:
 Frontmatter marks provenance honestly — every backfilled note gets:
 
 ```yaml
-generated: { by: claude-fable-5, at: <iso> }
-verified: false
+generated: { by: claude_code/claude-fable-5, at: <iso> }
+status: stable
 sources:
   - resource: <jira/slack/pr url>
 tags: [backfilled]
 ```
+
+Omit `verified` — OKF reads absence as unverified, and backfilled notes are
+exactly that. It takes confirmations, not a boolean:
+`verified: { by: human:<you>, at: <iso> }`.
 
 Update `Sessions/index.md`; one line in `Sessions/log.md`:
 "backfilled YYYY-MM-DD..YYYY-MM-DD (N notes)".

@@ -30,9 +30,14 @@ plus OKF fields:
 
 ```yaml
 type: meeting-note
-generated: { by: claude-fable-5, at: <iso> }
-verified: false
+generated: { by: claude_code/claude-fable-5, at: <iso> }
+status: stable
 ```
+
+`generated.by` is an OKF actor: `<producer>/<version>`, `human:<id>` or
+`process:<id>`. **Never write `verified: false`** — OKF derives the trust tier
+from `verified`, and absence already means unverified. Add it only when someone
+actually confirms the note: `verified: { by: human:<you>, at: <iso> }`.
 
 Session log → `Sessions/YYYY-MM-DD HHmm <topic>.md`: what was asked, decided,
 built, next steps. ≤80 words. Update `Sessions/index.md` (one line per note)
