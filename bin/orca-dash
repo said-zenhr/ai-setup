@@ -140,9 +140,9 @@ LAPTOP = "▀▀▀▀▀▀▀▀▀▀▀"
 LID = "▔▔▔▔▔▔"
 CODE = ["</>", "{ }", "01 ", " ;"]
 SPIN = "◜◝◞◟"
-PETS_HELP = ["←→↑↓ move", "↵ open", "w whip", "f feed", "p pat", "b scene", "⇧↑↓ room", "⇧←→ fold", "v list view", "/ filter",
+PETS_HELP = ["←→↑↓ move", "↵ open", "w whip", "f feed", "p pat", "b scene", "t group", "⇧↑↓ room", "⇧←→ fold", "c/e fold all", "v list view", "/ filter",
              "1-4 state", "s sort", "r rename", "n name", "- + dim", "click/2×click", "right-click whip", "middle-click pat", "q quit"]
-LIST_HELP = ["↑↓ move", "↵ go/fold", "←→ fold", "/ filter", "v pets", "s sort", "⇧↑↓ group", "1-4 state", "r rename", "n name",
+LIST_HELP = ["↑↓ move", "↵ go/fold", "←→ fold", "c/e fold all", "/ filter", "v pets", "s sort", "t group", "⇧↑↓ group", "1-4 state", "r rename", "n name",
              "< > resize", "R refresh", "a untitled", "q quit"]
 PET_W, PET_H = 26, 10
 ART_W = 18
@@ -816,6 +816,19 @@ def scene(name, t, w, h):
 SCENES = ["none", "claude", "clouds", "lagoon", "pond", "jellyfish", "boats", "fireflies", "moonlit"]
 
 
+GROUPINGS = ["worktree", "project", "color"]
+HUES = [(0.04, "Red"), (0.11, "Orange"), (0.2, "Yellow"), (0.42, "Green"), (0.52, "Teal"), (0.7, "Blue"), (0.83, "Purple"), (0.95, "Pink"), (1.01, "Red")]
+
+
+def color_name(hex_color):
+    """A plain name for a tab color: Red, Orange, Yellow, Green, Teal, Blue, Purple, Pink or Grey."""
+    r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    hue, _, saturation = colorsys.rgb_to_hls(r, g, b)
+    if saturation < 0.2:
+        return "Grey"
+    return next(name for edge, name in HUES if hue < edge)
+
+
 def tab_state():
     """Per tab, from Orca's own state database: its color, when it was last in front, and its Claude session id."""
     try:
@@ -828,6 +841,7 @@ def tab_state():
     for group in json.loads(row[0]).get("unifiedTabs", {}).values() if row else []:
         for tab in group:
             tabs[tab["id"]] = {"color": tab.get("color"), "focused": tab.get("lastFocusedAt") or 0,
+                               "custom_label": tab.get("customLabel"),
                                "session_id": (tab.get("aiVaultTitle") or {}).get("sessionId")}
     return tabs
 
@@ -974,7 +988,7 @@ def group_label(w, worktrees):
     mains = {m["repoId"]: os.path.basename(m["path"]) for m in worktrees if m.get("isMainWorktree")}
     project = mains.get(w.get("repoId")) or os.path.basename(w["path"])
     name = w.get("displayName") or os.path.basename(w["path"])
-    if name in (project, w.get("branch"), short_branch(w.get("branch")), os.path.basename(w["path"])):
+    if name in (project, w.get("branch"), short_branch(w.get("branch"))):
         return project
     return f"{project} · {name}"
 
@@ -996,7 +1010,7 @@ class Dashboard:
         self.cursor = 0
         self.message = ""
         self.help = False
-        self.settings = {"split": 0.5, "sort": "state", "view": "list", **self.load_settings()}
+        self.settings = {"split": 0.5, "sort": "state", "view": "list", "group": "worktree", **self.load_settings()}
         self.pet_pos = []
         self.drag_from = None
         self.acts = {}
@@ -1037,15 +1051,22 @@ class Dashboard:
         for t, screen in zip(stale, self.pool.map(lambda t: read_screen(t["handle"]), stale)):
             self.screens[t["handle"]] = (t.get("lastOutputAt"), screen)
 
-        groups = {w["id"]: {"label": group_label(w, worktrees), "path": w["path"], "branch": short_branch(w.get("branch"))}
+        groups = {w["id"]: {"label": group_label(w, worktrees), "path": w["path"], "branch": short_branch(w.get("branch")),
+                            "place": w.get("displayName") or os.path.basename(w["path"]), "project": "repo:" + w.get("repoId", "")}
                   for w in worktrees}
+        for w in worktrees:
+            if w.get("isMainWorktree"):
+                groups["repo:" + w["repoId"]] = {"label": os.path.basename(w["path"]), "path": w["path"], "branch": ""}
         groups[FLOATING] = {"label": "Floating  ⌥⌘A", "path": "", "branch": ""}
+        groups["color:none"] = {"label": "No color", "path": "", "branch": ""}
         for t in terminals:
-            t["title"] = t.get("title") or ""
+            tab = tabs.get(t.get("tabId"), {})
+            t["title"] = tab.get("custom_label") or t.get("title") or ""
             t["name"] = re.sub(r"^[⠀-⣿✳✻·⏺\s]+", "", UNSAFE.sub("", t["title"])).strip() or "(untitled)"
             t["screen"] = self.screens.get(t["handle"], (None, ""))[1]
-            tab = tabs.get(t.get("tabId"), {})
             t["color"] = tab.get("color")
+            if t["color"]:
+                groups.setdefault("color:" + t["color"], {"label": color_name(t["color"]), "path": "", "branch": "", "color": t["color"]})
             session = claude.get(t["handle"], {})
             state = screen_state(t["screen"])
             t["state"] = "work" if state == "idle" and session.get("status") == "busy" else state
@@ -1056,6 +1077,10 @@ class Dashboard:
             t["worktrees"] = self.worktrees_of(session, groups.get(t.get("worktreeId"), {}), worktrees)
             groups.setdefault(t.get("worktreeId"), {"label": os.path.basename(t.get("worktreePath") or "?"),
                                                     "path": t.get("worktreePath"), "branch": short_branch(t.get("branch"))})
+            t["place"] = groups[t.get("worktreeId")].get("place", "")
+            t["projectId"] = groups[t.get("worktreeId")].get("project") if t.get("worktreeId") != FLOATING else FLOATING
+            if t["projectId"] not in groups:
+                t["projectId"] = t.get("worktreeId")
         with self.lock:
             self.sessions, self.groups = self.merge_panes(terminals, claude), groups
 
@@ -1125,10 +1150,10 @@ class Dashboard:
         sessions = [t for t in self.sessions
                     if (self.show_untitled or t["title"])
                     and (not self.state_filter or t["state"] == self.state_filter)
-                    and (not q or q in f"{t['name']} {' '.join(t['worktrees'])} {t['screen'][-2000:]}".lower())]
+                    and (not q or q in f"{t['name']} {self.place(t)} {' '.join(t['worktrees'])} {t['screen'][-2000:]}".lower())]
         by_group = {}
         for t in sessions:
-            by_group.setdefault(t.get("worktreeId"), []).append(t)
+            by_group.setdefault(self.group_of(t), []).append(t)
         sort = SORTS[self.settings["sort"]]
         if self.settings["sort"] == "name":
             group_key = lambda g: self.groups.get(g, {}).get("label", "").lower()
@@ -1167,6 +1192,7 @@ class Dashboard:
             attr = cp(STATE_COLOR[key]) | (A_BOLD | A_UNDERLINE if self.state_filter == key else 0)
             x = self.put(0, x + 2, f"{STATE_GLYPH[key]} {counts[key]} {label}", attr | A_BOLD)
         x = self.put(0, x + 3, f"sort: {self.settings['sort']}", cp(4))
+        x = self.put(0, x + 3, f"by: {self.settings['group']}", cp(4))
         self.put(0, x + 3, f"/ {self.query}" if self.query else "/ filter", cp(5))
 
         if self.settings["view"] == "pets":
@@ -1340,6 +1366,8 @@ class Dashboard:
         for i, name in enumerate(lines):
             self.put(y + 4 + i, cell_x + max(0, (PET_W - 1 - len(name)) // 2), name, (A_REVERSE if selected else 0) | tint | A_BOLD)
         meta = ago(t.get("lastOutputAt")) + (f" ▥{t['panes']}" if t["panes"] > 1 else "")
+        if self.by_project() and t.get("place"):
+            meta = f"{t['place']} · {meta}"
         pet_name = self.pet_name(t)
         if pet_name:
             pet_name = pet_name[: PET_W - 4 - len(meta)]
@@ -1457,7 +1485,10 @@ class Dashboard:
         if selected:
             self.put(y, x0, " " * (width - x0 - 1), base)
         group = self.groups.get(gid, {})
-        x = self.put(y, x0 + 1, ("▸ " if gid in self.collapsed else "▾ ") + group.get("label", gid), base | A_BOLD | cp(4))
+        x = self.put(y, x0 + 1, "▸ " if gid in self.collapsed else "▾ ", base | A_BOLD | cp(4))
+        if group.get("color"):
+            x = self.put(y, x, "■ ", base | color_pair(group["color"]))
+        x = self.put(y, x, group.get("label", gid), base | A_BOLD | cp(4))
         if group.get("branch") and group["branch"] != group.get("label"):
             self.put(y, x + 2, group["branch"][: max(0, width - x - 12)], base | cp(5))
         busy = [t for t in members if t["state"] != "idle"]
@@ -1476,6 +1507,8 @@ class Dashboard:
         age = ago(t.get("lastOutputAt"))
         if t["panes"] > 1:
             age = f"▥{t['panes']}  {age}"
+        if self.by_project() and t.get("place"):
+            age = f"{t['place']}  {age}"
         name = t["name"][: max(1, width - 10 - len(age))]
         ticket = TICKET.search(name)
         x = 5
@@ -1493,7 +1526,7 @@ class Dashboard:
         group = self.groups.get(gid, {})
         self.put(y, x, group.get("label", gid)[:width], A_BOLD)
         self.put(y + 1, x, (group.get("path") or "Floating terminals")[:width], cp(5))
-        members = [t for t in self.sessions if t.get("worktreeId") == gid and (self.show_untitled or t["title"])]
+        members = [t for t in self.sessions if self.group_of(t) == gid and (self.show_untitled or t["title"])]
         for i, (key, label) in enumerate(STATES):
             self.put(y + 3 + i, x, f"● {sum(t['state'] == key for t in members)} {label}", cp(STATE_COLOR[key]))
 
@@ -1669,6 +1702,22 @@ class Dashboard:
                 self.query += key
                 self.cursor = 0
 
+    def group_of(self, t):
+        mode = self.settings["group"]
+        if mode == "color":
+            return "color:" + (t.get("color") or "none")
+        return t.get("projectId") if mode == "project" else t.get("worktreeId")
+
+    def place(self, t):
+        """Where a session lives, as the filter and the project grouping show it: project and worktree names."""
+        worktree = self.groups.get(t.get("worktreeId"), {})
+        color = color_name(t["color"]) if t.get("color") else ""
+        return f"{self.groups.get(t.get('projectId'), {}).get('label', '')} {worktree.get('label', '')} {worktree.get('place', '')} {color}"
+
+    def by_project(self):
+        """Sessions show their worktree when the grouping does not."""
+        return self.settings["group"] != "worktree"
+
     @staticmethod
     def load_settings():
         try:
@@ -1751,6 +1800,11 @@ class Dashboard:
         (self.collapsed.add if collapse else self.collapsed.discard)(gid)
         self.cursor = next(i for i, row in enumerate(self.items()) if row[0] == "group" and row[1] == gid)
 
+    def fold_all(self, gid, collapse):
+        self.collapsed = set(self.groups) if collapse else set()
+        rows = self.items()
+        self.cursor = next((i for i, row in enumerate(rows) if row[0] == "group" and row[1] == gid), 0)
+
     def run(self):
         while True:
             self.draw()
@@ -1798,6 +1852,8 @@ class Dashboard:
                 self.fold(gid, True)
             elif key in (curses.KEY_RIGHT, "l") and gid:
                 self.fold(gid, False)
+            elif key in ("c", "e"):
+                self.fold_all(gid, key == "c")
             elif key == "/":
                 self.filter_mode()
             elif key in ("1", "2", "3", "4"):
@@ -1806,6 +1862,9 @@ class Dashboard:
                 self.cursor = 0
             elif key in ("<", ">", "[", "]"):
                 self.resize(self.split + (0.05 if key in (">", "]") else -0.05))
+            elif key == "t":
+                self.save(group=GROUPINGS[(GROUPINGS.index(self.settings["group"]) + 1) % len(GROUPINGS)])
+                self.cursor = 0
             elif key == "s":
                 names = list(SORTS)
                 self.save(sort=names[(names.index(self.settings["sort"]) + 1) % len(names)])
