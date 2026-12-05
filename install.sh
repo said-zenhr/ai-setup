@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-shot install of Sai'd's Claude Code setup on a fresh machine. Idempotent; safe to re-run.
-#   curl -fsSL https://raw.githubusercontent.com/said-zenhr/ai-setup/main/install.sh | bash
-# or, from a clone:  ./install.sh
+#   git clone git@github.com:said-zenhr/ai-setup.git ~/Desktop/ai-setup && ~/Desktop/ai-setup/install.sh
+# Run it from a clone: the clone (over SSH) is the source for every file it copies.
 set -euo pipefail
 
 REPO="said-zenhr/ai-setup"
@@ -22,7 +22,7 @@ need git    "install git"
 if [ -n "$HERE" ] && [ -f "$HERE/.claude-plugin/marketplace.json" ]; then
   SOURCE="$HERE"
 else
-  SOURCE="$REPO"
+  echo "run install.sh from a clone: git clone git@github.com:$REPO.git && ./ai-setup/install.sh"; exit 1
 fi
 
 log "Adding marketplaces"
@@ -31,6 +31,7 @@ add_mp "$SOURCE"
 add_mp warpdotdev/claude-code-warp
 add_mp DietrichGebert/ponytail
 add_mp JuliusBrussee/caveman
+add_mp cursor/plugins
 
 log "Installing plugins"
 inst() { # <plugin@marketplace> <enabled|disabled>
@@ -39,33 +40,40 @@ inst() { # <plugin@marketplace> <enabled|disabled>
 }
 inst "said-skills@$MARKETPLACE" enabled
 inst "scribe@$MARKETPLACE" enabled
+inst "plain@$MARKETPLACE" enabled
+inst "pr-guards@$MARKETPLACE" enabled
 inst "training-wheels@$MARKETPLACE" disabled
-PLUGINS_TXT="${HERE:+$HERE/third-party/plugins.txt}"
-if [ -n "$PLUGINS_TXT" ] && [ -f "$PLUGINS_TXT" ]; then
-  grep -v '^\s*#' "$PLUGINS_TXT" | grep -v '^\s*$' | while read -r p state; do inst "$p" "$state"; done
-else
-  inst ruby-lsp@claude-plugins-official enabled
-  inst chrome-devtools-mcp@claude-plugins-official enabled
-  inst warp@claude-code-warp enabled
-  inst ponytail@ponytail disabled
-  inst caveman@caveman disabled
-fi
+grep -v '^\s*#' "$HERE/third-party/plugins.txt" | grep -v '^\s*$' | while read -r p state; do inst "$p" "$state"; done
 
 log "Status line"
 mkdir -p "$CLAUDE_DIR"
-if [ -n "$HERE" ] && [ -f "$HERE/config/statusline.sh" ]; then
-  cp "$HERE/config/statusline.sh" "$CLAUDE_DIR/statusline.sh"
-else
-  curl -fsSL "https://raw.githubusercontent.com/$REPO/main/config/statusline.sh" -o "$CLAUDE_DIR/statusline.sh"
-fi
+cp "$HERE/config/statusline.sh" "$CLAUDE_DIR/statusline.sh"
 chmod +x "$CLAUDE_DIR/statusline.sh"
+# settings.json points at ~/.claude/statusline: the Swift build (Clawd) when swiftc exists, else a wrapper for statusline.sh.
+cp "$HERE/config/statusline.swift" "$CLAUDE_DIR/statusline.swift"
+if command -v swiftc >/dev/null 2>&1 && swiftc -O "$CLAUDE_DIR/statusline.swift" -o "$CLAUDE_DIR/statusline" 2>/dev/null; then
+  log "  built ~/.claude/statusline (Swift)"
+else
+  printf '#!/usr/bin/env bash\nexec bash "$HOME/.claude/statusline.sh"\n' > "$CLAUDE_DIR/statusline"
+  chmod +x "$CLAUDE_DIR/statusline"
+  log "  no swiftc; ~/.claude/statusline runs statusline.sh"
+fi
+
+log "Global CLAUDE.md, rules and scripts"
+mkdir -p "$CLAUDE_DIR/rules/local" "$CLAUDE_DIR/scripts"
+if [ ! -f "$CLAUDE_DIR/CLAUDE.md" ]; then
+  cp "$HERE/config/CLAUDE.md" "$CLAUDE_DIR/CLAUDE.md"; log "  wrote ~/.claude/CLAUDE.md"
+elif ! cmp -s "$HERE/config/CLAUDE.md" "$CLAUDE_DIR/CLAUDE.md"; then
+  warn "  ~/.claude/CLAUDE.md differs from config/CLAUDE.md; kept yours (diff them by hand)"
+fi
+for f in "$HERE"/config/rules/*.md; do
+  [ -f "$CLAUDE_DIR/rules/$(basename "$f")" ] || { cp "$f" "$CLAUDE_DIR/rules/"; log "  rules/$(basename "$f")"; }
+done
+cp "$HERE"/config/scripts/*.py "$CLAUDE_DIR/scripts/"   # helpers the daily-paper skill calls
+log "  company-specific rules go in ~/.claude/rules/local/ (not in this repo)"
 
 log "Settings"
-if [ -n "$HERE" ] && [ -f "$HERE/config/settings.json" ]; then
-  TEMPLATE="$HERE/config/settings.json"
-else
-  TEMPLATE="$(mktemp)"; curl -fsSL "https://raw.githubusercontent.com/$REPO/main/config/settings.json" -o "$TEMPLATE"
-fi
+TEMPLATE="$HERE/config/settings.json"
 TARGET="$CLAUDE_DIR/settings.json"
 if [ ! -f "$TARGET" ]; then
   cp "$TEMPLATE" "$TARGET"; log "  wrote $TARGET"
@@ -106,8 +114,7 @@ fi
 if [ "$SKIP_THIRD_PARTY" != "1" ]; then
   log "Third-party skills (via npx skills)"
   if command -v npx >/dev/null 2>&1; then
-    LIST="${HERE:+$HERE/third-party/skills.txt}"
-    [ -n "$LIST" ] && [ -f "$LIST" ] || { LIST="$(mktemp)"; curl -fsSL "https://raw.githubusercontent.com/$REPO/main/third-party/skills.txt" -o "$LIST"; }
+    LIST="$HERE/third-party/skills.txt"
     grep -v '^\s*#' "$LIST" | grep -v '^\s*$' | while read -r repo skills; do
       log "  $repo → $skills"
       npx -y skills@latest add "$repo" --skill "${skills//,/ }" -g -y -a claude-code >/dev/null 2>&1 || warn "  failed: $repo (re-run: npx skills add $repo -g)"

@@ -31,6 +31,12 @@
       "source": "./plugins/plain",
       "description": "Replies in ASD-STE100 Simplified Technical English, 30 to 900 words, enforced every turn by hooks.",
       "category": "productivity"
+    },
+    {
+      "name": "pr-guards",
+      "source": "./plugins/pr-guards",
+      "description": "Blocks PRs without a filled Tested block (a real check, not only specs) on repos listed in a local file.",
+      "category": "productivity"
     }
   ]
 }

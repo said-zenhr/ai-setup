@@ -22,6 +22,14 @@ jq -r '.plugins[].source' .claude-plugin/marketplace.json | while read -r src; d
   [ -d "$src" ] || { echo "marketplace points at missing plugin: $src"; fail=1; }
 done
 bash -n install.sh scripts/*.sh config/statusline.sh
+python3 plugins/pr-guards/scripts/test_pr_tested_gate.py >/dev/null || { echo "pr-guards self-check failed"; fail=1; }
+# Leak scan: patterns live in a local, untracked file (company names, hosts, ticket keys). Skipped in CI.
+LEAKS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/rules/local/leak-patterns.txt"
+if [ -f "$LEAKS" ]; then
+  if git ls-files -z | xargs -0 grep -nIiE -f <(grep -v '^\s*#' "$LEAKS" | grep -v '^\s*$') -- 2>/dev/null; then
+    echo "leak scan: the lines above match $LEAKS"; fail=1
+  fi
+fi
 if command -v claude >/dev/null 2>&1; then
   claude plugin validate . && for p in plugins/*/; do claude plugin validate "$p"; done
 fi
