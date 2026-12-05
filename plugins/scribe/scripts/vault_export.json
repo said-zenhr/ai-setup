@@ -1,0 +1,17 @@
+{
+  "personal": {
+    "marks": ["personal"],
+    "never_dirs": ["Daily", "Sessions", "Weekly", "Inbox", "scratchpad", ".obsidian", ".git", ".trash"],
+    "never_types": ["person", "meeting", "meeting-note", "session", "session-log", "daily", "weekly", "project",
+                    "company", "ticket", "pull-request", "repository", "rca-draft", "raw-timeline"],
+    "never_categories": ["People", "Meetings", "Projects", "Companies"],
+    "type_exempt_dirs": ["Templates"]
+  },
+  "internal": {
+    "marks": ["personal", "internal"],
+    "never_dirs": ["Inbox", "scratchpad", ".obsidian", ".git", ".trash"],
+    "never_types": [],
+    "never_categories": [],
+    "type_exempt_dirs": []
+  }
+}

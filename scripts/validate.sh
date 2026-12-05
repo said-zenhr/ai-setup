@@ -23,6 +23,7 @@ jq -r '.plugins[].source' .claude-plugin/marketplace.json | while read -r src; d
 done
 bash -n install.sh scripts/*.sh config/statusline.sh
 python3 plugins/pr-guards/scripts/test_pr_tested_gate.py >/dev/null || { echo "pr-guards self-check failed"; fail=1; }
+python3 plugins/scribe/scripts/vault_export.py selftest >/dev/null || { echo "vault-export self-check failed"; fail=1; }
 # Leak scan: patterns live in a local, untracked file (company names, hosts, ticket keys). Skipped in CI.
 LEAKS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/rules/local/leak-patterns.txt"
 if [ -f "$LEAKS" ]; then
