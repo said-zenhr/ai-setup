@@ -1,40 +1,42 @@
 {
-  "model": "fable",
-  "effortLevel": "low",
-  "modelSettings": {
-    "claude-fable-5": {
-      "effortLevel": "medium"
-    },
-    "claude-sonnet-5": {
-      "effortLevel": "low"
-    },
-    "claude-opus-5": {
-      "effortLevel": "medium"
-    },
-    "claude-fable-5-1": {
-      "effortLevel": "medium"
-    }
-  },
-  "theme": "dark",
-  "verbose": false,
-  "voice": {
-    "enabled": true,
-    "mode": "hold"
-  },
-  "voiceEnabled": true,
-  "inputNeededNotifEnabled": true,
-  "agentPushNotifEnabled": true,
-  "feedbackDrafts": "off",
-  "skipWorkflowUsageWarning": true,
+  "model": "opus",
   "statusLine": {
     "type": "command",
-    "command": "bash \"$HOME/.claude/statusline.sh\""
+    "command": "~/.claude/statusline",
+    "refreshInterval": 1
+  },
+  "enabledPlugins": {
+    "ponytail@ponytail": true,
+    "chrome-devtools-mcp@claude-plugins-official": true,
+    "ruby-lsp@claude-plugins-official": true,
+    "caveman@caveman": false,
+    "warp@claude-code-warp": true,
+    "training-wheels@said": false,
+    "scribe@said": true,
+    "swift-lsp@claude-plugins-official": true,
+    "plain@said": true,
+    "theme-examples@claude-plugins-official": true,
+    "pstack@cursor-plugins": true,
+    "pr-guards@said": true,
+    "said-skills@said": true
   },
   "extraKnownMarketplaces": {
-    "said": {
+    "ponytail": {
       "source": {
         "source": "github",
-        "repo": "said-zenhr/ai-setup"
+        "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
+    },
+    "caveman": {
+      "source": {
+        "source": "github",
+        "repo": "JuliusBrussee/caveman"
       }
     },
     "claude-code-warp": {
@@ -43,29 +45,50 @@
         "repo": "warpdotdev/claude-code-warp"
       }
     },
-    "ponytail": {
+    "said": {
       "source": {
         "source": "github",
-        "repo": "DietrichGebert/ponytail"
+        "repo": "said-zenhr/ai-setup"
       }
     },
-    "caveman": {
+    "cursor-plugins": {
       "source": {
         "source": "github",
-        "repo": "JuliusBrussee/caveman"
-      },
-      "autoUpdate": true
+        "repo": "cursor/plugins"
+      }
     }
   },
-  "enabledPlugins": {
-    "said-skills@said": true,
-    "scribe@said": true,
-    "plain@said": true,
-    "training-wheels@said": false,
-    "ruby-lsp@claude-plugins-official": true,
-    "chrome-devtools-mcp@claude-plugins-official": true,
-    "warp@claude-code-warp": true,
-    "ponytail@ponytail": false,
-    "caveman@caveman": false
+  "feedbackDrafts": "off",
+  "effortLevel": "medium",
+  "modelSettings": {
+    "claude-fable-5": {
+      "effortLevel": "low"
+    },
+    "claude-sonnet-5": {
+      "effortLevel": "low"
+    },
+    "claude-opus-5": {
+      "effortLevel": "low"
+    },
+    "claude-fable-5-1": {
+      "effortLevel": "medium"
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "medium"
+    }
+  },
+  "voice": {
+    "enabled": true,
+    "mode": "hold"
+  },
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark",
+  "verbose": false,
+  "inputNeededNotifEnabled": true,
+  "agentPushNotifEnabled": true,
+  "voiceEnabled": true,
+  "attribution": {
+    "commit": "",
+    "pr": ""
   }
 }

@@ -1,0 +1,74 @@
+# Your sources, one per line. The "# Section:" heading above a line is that source's section.
+# Types:
+#   rss <feed url> | youtube <channel url> | github <owner/repo>      (sources: their posts can be stories)
+#   reddit <subreddit> [n] | hn <search words> | forum <feed url>      (discovery: see SKILL.md, step 1b)
+# Add "brief" at the end of a line to keep that source out of the stories: it only feeds "Also worth a click".
+# Most newsletters (Substack, Beehiiv, Ghost) have a feed at <their url>/feed
+
+# Section: Rails & Ruby
+rss https://cprss.s3.amazonaws.com/rubyweekly.com.xml
+rss https://rubyonrails.org/feed.xml
+rss https://railsatscale.com/feed.xml
+rss https://evilmartians.com/chronicles.atom
+rss https://shopify.engineering/blog.atom
+github rails/rails brief
+reddit rails
+reddit ruby
+hn rails
+forum https://discuss.rubyonrails.org/latest.rss
+forum https://ruby.social/tags/rails.rss
+
+# Section: Databases & systems
+rss https://cprss.s3.amazonaws.com/postgresweekly.com.xml
+rss https://www.crunchydata.com/blog/rss.xml
+rss https://pganalyze.com/feed.xml
+rss https://brooker.co.za/blog/rss.xml
+rss https://muratbuffalo.blogspot.com/feeds/posts/default
+rss https://blog.cloudflare.com/rss/
+reddit PostgreSQL
+reddit Database 3
+reddit sre
+reddit aws 2
+hn postgres
+
+# Section: Engineering practice
+rss https://newsletter.pragmaticengineer.com/feed
+rss https://github.blog/engineering/feed/
+rss https://stripe.com/blog/feed.rss
+rss https://martinfowler.com/feed.atom
+rss https://github.blog/changelog/feed/ brief
+reddit ExperiencedDevs
+reddit softwarearchitecture 3
+reddit programming 3
+hn code review
+forum https://hnrss.org/frontpage?points=300
+forum https://lobste.rs/t/ruby,databases,practices,ai.rss
+
+# Section: AI for working engineers (practice, evals, agents on real codebases; no hype)
+rss https://claude.dev/rss.xml
+rss https://simonwillison.net/atom/everything/
+rss https://lucumr.pocoo.org/feed.atom
+rss https://mitchellh.com/feed.xml
+rss https://hamel.dev/index.xml
+rss https://eugeneyan.com/rss/
+rss https://huyenchip.com/feed.xml
+rss https://jxnl.co/feed_rss_created.xml
+rss https://www.latent.space/feed
+rss https://lilianweng.github.io/index.xml
+rss https://www.aihero.dev/rss.xml
+youtube https://www.youtube.com/@mattpocockuk
+youtube https://www.youtube.com/@aiDotEngineer
+github anthropics/claude-code brief
+reddit ClaudeCode
+reddit ClaudeAI 2
+reddit LLMDevs 3
+reddit MachineLearning 3
+reddit LocalLLaMA 2
+hn evals
+hn coding agents
+
+# Section: Wildcard (one story from outside the usual topics)
+reddit netsec 3
+reddit selfhosted 2
+reddit compsci 2
+reddit coolgithubprojects 2

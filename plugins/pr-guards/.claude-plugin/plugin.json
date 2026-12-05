@@ -1,0 +1,7 @@
+{
+  "name": "pr-guards",
+  "version": "1.0.0",
+  "description": "Blocks `gh pr create` and GitHub MCP create_pull_request on repos you list unless the PR body has a filled Tested block with a real check, not only specs.",
+  "author": { "name": "Sai'd Al-Zain" },
+  "license": "MIT"
+}

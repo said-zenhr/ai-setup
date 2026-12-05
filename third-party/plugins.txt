@@ -1,7 +1,10 @@
 # Third-party plugins: <plugin>@<marketplace>  <enabled|disabled>
 # Marketplaces are declared in config/settings.json (extraKnownMarketplaces); install.sh adds them.
-ruby-lsp@claude-plugins-official enabled
+ponytail@ponytail enabled
 chrome-devtools-mcp@claude-plugins-official enabled
-warp@claude-code-warp enabled
-ponytail@ponytail disabled
+ruby-lsp@claude-plugins-official enabled
 caveman@caveman disabled
+warp@claude-code-warp enabled
+swift-lsp@claude-plugins-official enabled
+theme-examples@claude-plugins-official enabled
+pstack@cursor-plugins enabled

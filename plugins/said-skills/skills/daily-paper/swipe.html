@@ -1,0 +1,100 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paper Swipe</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fffdf8;--ink:#111;--dim:#777;--yes:#1a7f37;--no:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--card:#232323;--ink:#eee;--dim:#999;--yes:#4ac26b;--no:#ef5350}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:18px/1.4 Georgia,serif;user-select:none}
+#card{width:min(90vw,420px);min-height:220px;padding:28px;box-sizing:border-box;background:var(--card);border-radius:14px;box-shadow:0 4px 20px #0003;touch-action:none;cursor:grab;display:flex;flex-direction:column;gap:14px;transition:transform .2s}
+#card.drag{transition:none}
+.meta{font:12px system-ui;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+.what{font-size:24px;line-height:1.3;flex:1}
+a{color:var(--dim);font:13px system-ui;word-break:break-all}
+#bar{display:flex;gap:40px;justify-content:center;margin-top:24px}
+button{width:64px;height:64px;border-radius:50%;border:2px solid;background:none;font-size:28px;cursor:pointer}
+#no{color:var(--no)}#yes{color:var(--yes)}
+#count{text-align:center;font:12px system-ui;color:var(--dim);margin-top:12px}
+</style>
+<div>
+  <div id="card"></div>
+  <div id="bar"><button id="no" title="Not for me (←)">✕</button><button id="yes" title="I want this (→)">✓</button></div>
+  <div id="count"></div>
+</div>
+<script id="pool" type="application/json">__POOL__</script>
+<script>
+const {date, cards} = JSON.parse(document.getElementById('pool').textContent);
+const card = document.getElementById('card'), count = document.getElementById('count');
+const votes = [];
+let i = 0, x0 = null;
+
+function el(cls, text) {
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = text;
+  return d;
+}
+
+// Rank and in_paper stay hidden so they do not bias the vote; they are saved with it.
+function show() {
+  card.style.transform = '';
+  card.replaceChildren();
+  if (i >= cards.length) {
+    const yes = votes.filter(v => v.vote === 'yes').length;
+    card.append(el('what', `Done. ${yes} of ${votes.length} yes.`), el('meta', 'Votes saved to Downloads.'));
+    document.getElementById('bar').hidden = true;
+    count.textContent = '';
+    save();
+    return;
+  }
+  const c = cards[i];
+  const a = document.createElement('a');
+  a.href = c.link;
+  a.target = '_blank';
+  a.textContent = c.link.replace(/^https?:\/\/(www\.)?/, '');
+  card.append(el('meta', `${c.section} · ${c.source}`), el('what', c.what), a);
+  count.textContent = `${i + 1} / ${cards.length}`;
+}
+
+function vote(v) {
+  if (i >= cards.length) return;
+  votes.push({...cards[i], vote: v, date});
+  card.style.transform = `translateX(${v === 'yes' ? 150 : -150}%) rotate(${v === 'yes' ? 15 : -15}deg)`;
+  i++;
+  setTimeout(show, 200);
+}
+
+function save() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(votes)], {type: 'application/json'}));
+  a.download = `daily-paper-votes-${date}.json`;
+  a.click();
+}
+
+document.getElementById('no').onclick = () => vote('no');
+document.getElementById('yes').onclick = () => vote('yes');
+document.onkeydown = e => {
+  if (e.key === 'ArrowLeft') vote('no');
+  if (e.key === 'ArrowRight') vote('yes');
+};
+card.onpointerdown = e => {
+  if (e.target.tagName === 'A') return;
+  x0 = e.clientX;
+  card.classList.add('drag');
+  card.setPointerCapture(e.pointerId);
+};
+card.onpointermove = e => {
+  if (x0 === null) return;
+  const dx = e.clientX - x0;
+  card.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
+};
+card.onpointerup = e => {
+  if (x0 === null) return;
+  const dx = e.clientX - x0;
+  x0 = null;
+  card.classList.remove('drag');
+  if (Math.abs(dx) > 100) vote(dx > 0 ? 'yes' : 'no');
+  else card.style.transform = '';
+};
+show();
+</script>

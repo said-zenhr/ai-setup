@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Main Branch Journal</title>
+<link href="https://fonts.googleapis.com/css2?family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=UnifrakturMaguntia&display=swap" rel="stylesheet">
+<style>
+  @page { size: Letter; margin: 0.4in; }
+  :root { --paper: #ede6d6; --ink: 28, 25, 23; --accent: #C8102E; }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { width: 7.7in; margin: 0 auto; background: var(--paper); color: rgb(var(--ink)); font-family: "Old Standard TT", Georgia, serif; font-size: 8.6pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
+  .page { height: 10.2in; overflow: hidden; break-after: page; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 16px; align-content: start; }
+  .page:last-child { break-after: auto; }
+  p { margin: 0; text-align: justify; hyphens: auto; overflow-wrap: anywhere; text-wrap: pretty; }
+  img { filter: grayscale(1) contrast(1.1); mix-blend-mode: multiply; display: block; width: 100%; object-fit: cover; }
+  h1, h2, h3, h4 { margin: 0; font-weight: 400; text-wrap: balance; }
+
+  .mast { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; border-bottom: 1px solid rgb(var(--ink)); padding-bottom: 8px; }
+  .mast h1 { grid-column: 1 / -1; font-family: "UnifrakturMaguntia", serif; font-size: 45pt; line-height: 1; white-space: nowrap; }
+  .mast .meta { grid-column: 1 / 3; margin-top: 8px; font-size: 7.6pt; font-variant: small-caps; letter-spacing: 0.6px; color: rgba(var(--ink), 0.55); line-height: 1.5; }
+  .mast .tag { grid-column: 8 / -1; margin-top: 8px; font-style: italic; color: rgba(var(--ink), 0.7); text-align: right; align-self: end; }
+  .runhead { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; border-bottom: 1px solid rgb(var(--ink)); padding-bottom: 4px; font-size: 7.6pt; font-variant: small-caps; letter-spacing: 0.6px; color: rgba(var(--ink), 0.55); }
+  .runhead b { grid-column: 1 / 8; font-family: "UnifrakturMaguntia", serif; font-weight: 400; font-size: 16pt; font-variant: normal; letter-spacing: 0; color: rgb(var(--ink)); }
+  .runhead span { grid-column: 8 / -1; text-align: right; }
+
+  .lead { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: 16px; margin-top: 24px; }
+  .lead > img { grid-column: 1 / 8; grid-row: 1; height: auto; }
+  .lead .head { grid-column: 8 / -1; grid-row: 1; align-self: end; }
+  .lead h2 { font-size: 30pt; line-height: 1.02; letter-spacing: -0.3px; }
+  .lead .why { font-size: 10.5pt; margin-top: 8px; }
+  .lead .body { grid-column: 3 / 9; grid-row: 2; }
+  .lead .body p { font-size: 9.6pt; line-height: 1.55; }
+  .lead .body p::first-letter { float: left; font-size: 3.3em; line-height: 0.85; padding: 3px 4px 0 0; }
+  .lead .rail { grid-column: 1 / 3; grid-row: 2; }
+
+  .sec { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: 24px; border-top: 1px solid rgba(var(--ink), 0.9); padding-top: 8px; margin-top: 32px; grid-auto-flow: dense; }
+  .sec > h4, .rail { grid-column: 1 / 3; grid-row: 1; font-size: 9pt; font-variant: small-caps; letter-spacing: 0.8px; color: var(--accent); line-height: 1.3; }
+  .sec > article:nth-of-type(odd) { grid-column: 3 / 8; }
+  .sec > article:nth-of-type(even) { grid-column: 8 / -1; }
+  .sec > article.wide { grid-column: 3 / 9; }
+  .sec > img.side { grid-column: 8 / -1; grid-row: 1; height: 1.3in; }
+
+  article h3 { font-size: 16pt; line-height: 1.1; }
+  .why { font-style: italic; color: rgba(var(--ink), 0.7); margin: 4px 0 8px; }
+  .src { margin-top: 8px; font-size: 7.6pt; font-variant: small-caps; letter-spacing: 0.5px; color: rgba(var(--ink), 0.55); }
+  .link { font-style: italic; font-size: 7pt; color: rgba(var(--ink), 0.45); word-break: break-all; }
+  article img { height: 1.15in; margin: 0 0 8px; }
+
+  .threads { grid-column: 3 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 16px; }
+  .threads b, .also b { font-weight: 700; }
+  .threads b { display: block; font-size: 10pt; line-height: 1.2; margin-bottom: 4px; }
+  .also { grid-column: 3 / -1; margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 16px; }
+  .also li { margin-bottom: 8px; break-inside: avoid; }
+
+  @media screen { body { padding: 0.4in 0; } .page + .page { margin-top: 0.5in; padding-top: 0.5in; border-top: 1px dashed rgba(var(--ink), 0.4); height: calc(10.2in + 0.5in); } }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <header class="mast">
+    <h1>The Main Branch Journal</h1>
+    <div class="meta">Tuesday<br>November 3, 2026</div>
+    <div class="tag">14 stories, about 8 minutes of reading</div>
+  </header>
+
+  <div class="lead">
+    <img src="img-2026-11-03/pg19.jpg" alt="">
+    <div class="head">
+      <h2>Postgres 19 is late because LLMs keep finding bugs</h2>
+      <div class="why">A rare, measured look at what AI bug‑hunting does to a mature project.</div>
+    </div>
+    <div class="rail">Databases &amp; systems</div>
+    <div class="body">
+      <p>PostgreSQL majors usually ship between mid‑September and mid‑October; 19 will most likely slip to November. Three large features (UPDATE/DELETE FOR PORTION OF, SQL/PGQ graph queries, MERGE/SPLIT PARTITION) were reverted between August 27 and September 15. Robert Haas counts back‑patched commits on the release branch up more than 60% on last year, and fixes reaching older branches up more than 74%. People keep reporting bugs found with LLMs; the fixes still need human review, and that time came out of release work.</p>
+      <div class="src">Robert Haas · discussed on HN, Lobsters</div>
+      <div class="link">rhaas.blogspot.com/2026/10/postgres-19-is-late-and-its-ais-fault.html</div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h4>Rails &amp; Ruby</h4>
+    <article>
+      <h3>Load‑testing Campfire with thousands of simulated people</h3>
+      <div class="why">Why a page cache can hit every time in a benchmark and never in production.</div>
+      <p>Sam Ruby’s load generator simulates people, not requests. At 250 people the page cache hit rate was effectively zero: visiting a room is itself a write, and every commit clears the cache. Three PRs took the room page from 46&nbsp;ms to 11&nbsp;ms at the median, at half the CPU.</p>
+      <div class="src">intertwingly.net · via Ruby Weekly</div>
+      <div class="link">intertwingly.net/blog/2026/10/25/Benchmarking-Campfire-with-Many-Users.html</div>
+    </article>
+    <article>
+      <h3>Gusto’s FixtureKit caches FactoryBot setup as SQL</h3>
+      <div class="why">Fixture speed without asking hundreds of engineers to rewrite their specs.</div>
+      <p>FixtureKit runs your factory‑based setup once, saves the rows it wrote as multi‑row INSERTs, and replays them. At about 87% adoption, Gusto’s suite grew by 215,000 examples yet CPU time per build fell by roughly 46 hours. One spec file went from 74 minutes to 19 seconds.</p>
+      <div class="src">Rails Discussions (Gusto)</div>
+      <div class="link">discuss.rubyonrails.org/t/introducing-fixturekit-fixture-speed-tests-without-giving-up-factorybot/91795</div>
+    </article>
+  </div>
+</section>
+
+<section class="page">
+  <div class="runhead"><b>The Main Branch Journal</b><span>Tuesday, November 3, 2026 · Page 2</span></div>
+
+  <div class="sec" style="border-top: none; margin-top: 24px">
+    <h4>Rails &amp; Ruby, continued</h4>
+    <article class="wide">
+      <h3>How fast can you actually patch Ruby?</h3>
+      <div class="why">Find the slowest link between a Ruby security fix and your servers.</div>
+      <p>Dennis Paagman timed Ruby 4.0.9 reaching each installer, image and host. The core team’s rubylang/ruby image took 8 minutes; Docker’s official ruby image, the default for Rails’ Dockerfile and Kamal, took almost 16 hours. AWS Lambda and Elastic Beanstalk took over four days.</p>
+      <div class="src">paagman.dev · via Ruby Weekly</div>
+      <div class="link">paagman.dev/how-fast-can-you-patch-ruby</div>
+    </article>
+  </div>
+
+  <div class="sec">
+    <h4>Databases &amp; systems</h4>
+    <article>
+      <img src="img-2026-11-03/cf.png" alt="">
+      <h3>Cloudflare halves DNS build delay with targeted builds</h3>
+      <div class="why">How to prove a smaller rebuild is safe, then check it against a mirror.</div>
+      <p>Some zones hold over 20 million records, and a setting change used to rebuild all of them. A planner now picks the smallest build it can prove correct: 92.95% of builds skip the full zone. Average working‑set memory fell from 49&nbsp;GiB to 7&nbsp;GiB.</p>
+      <div class="src">Cloudflare</div>
+      <div class="link">blog.cloudflare.com/dns-targeted-zone-builds</div>
+    </article>
+    <article>
+      <img src="img-2026-11-03/photoroom.jpg" alt="">
+      <h3>How a read replica almost took down its primary</h3>
+      <div class="why">Six database lessons from a team that deploys hundreds of times a week.</div>
+      <p>A backfill outran a BI replica, so Postgres kept WAL on the primary: it grew from about 5&nbsp;GB to 31.7&nbsp;TB, on a disk nearing a hard 60&nbsp;TB limit. Fixes include throttled backfills, max_slot_wal_keep_size and short lock timeouts.</p>
+      <div class="src">Photoroom · via Postgres Weekly</div>
+      <div class="link">photoroom.com/inside-photoroom/how-a-read-replica-almost-took-down-its-primary-database</div>
+    </article>
+    <article>
+      <h3>Moving 74&nbsp;GB off RDS with a week‑long way back</h3>
+      <div class="why">A logical‑replication cutover runbook, including the mistake they made.</div>
+      <p>Prisma moved 83 tables without pausing writes, then reversed replication so RDS followed the new database for a week. Claude Code prepared and checked each step; an engineer ran every production change. A misrouted migration job broke the reverse stream once.</p>
+      <div class="src">Prisma · via Postgres Weekly</div>
+      <div class="link">prisma.io/blog/moving-prismas-control-plane-to-prisma-postgres</div>
+    </article>
+    <article>
+      <h3>The benchmarking crisis: AI tunes engines to the test</h3>
+      <div class="why">Why to read new ClickBench results with care.</div>
+      <p>pgrust groups strings by hash only, caches repeated predicates, and skips most data on a LIMIT query without ORDER BY. The proposed fix: benchmarks that forbid result caching, include an update stream, and are newer than the systems tested.</p>
+      <div class="src">Database Architects · discussed on Lobsters</div>
+      <div class="link">databasearchitects.blogspot.com/2026/10/the-benchmarking-crisis.html</div>
+    </article>
+  </div>
+</section>
+
+<section class="page">
+  <div class="runhead"><b>The Main Branch Journal</b><span>Tuesday, November 3, 2026 · Page 3</span></div>
+
+  <div class="lead">
+    <img src="img-2026-11-03/weights.png" alt="" style="object-fit: contain; height: 1.8in">
+    <div class="head">
+      <h2 style="font-size: 26pt">LLMs can read and write neural network weights directly</h2>
+      <div class="why">A new kind of optimization: a model reasons about weights instead of running gradients.</div>
+    </div>
+    <div class="rail">AI for working engineers</div>
+    <div class="body">
+      <p>MIT CSAIL researchers report that GPT‑6 Astra can tell what a small network was trained to do from its raw weights alone. With no environment feedback, it wrote game‑playing networks that beat ones trained with PPO for 100 million steps. Asked to make Qwen3.5‑0.8B better at math without gradients, it found a cause of reasoning loops and edited 0.016% of the weights: MATH‑500 rose from 7.9% to 48.1%, and IFEval tripled.</p>
+      <div class="src">MIT CSAIL · discussed on HN, Lobsters</div>
+      <div class="link">rikiyat.github.io/blog/weight-space-programming</div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h4>AI for working engineers</h4>
+    <article>
+      <h3>Fuzzers vs. LLMs on V8: each finds bugs the other misses</h3>
+      <div class="why">Data, not opinion, on where agentic bug finding beats fuzzing.</div>
+      <p>Over six months, Google’s LLM‑based BigSleep reported 45 V8 vulnerabilities and the Fuzzilli fuzzer 37, with 25% overlap. Dedicated experiments put the overlap nearer 60%, lowest in the JIT compilers. Project Zero’s advice: run both fuzzing and agentic analysis on your code.</p>
+      <div class="src">Google Project Zero · discussed on Lobsters</div>
+      <div class="link">projectzero.google/2026/10/fuzzing-v-AI.html</div>
+    </article>
+    <article>
+      <h3>Anthropic separates an agent’s brain from its hands</h3>
+      <div class="why">An agent design where a crashed sandbox need not end the session.</div>
+      <p>Katelyn Lesse and Angela Jiang describe Managed Agents: the session log and harness live apart from the sandbox that runs code. The sandbox never gets a service credential, so generated code has none to read; credentials attach through a proxy.</p>
+      <div class="src">Latent Space</div>
+      <div class="link">latent.space/p/opus55</div>
+    </article>
+  </div>
+  <div class="sec">
+    <h4>Wildcard</h4>
+    <img class="side" src="img-2026-11-03/brain.jpeg" alt="">
+    <article>
+      <h3>Let’s build a brain, one neuron at a time</h3>
+      <div class="why">See how two wires decide whether a creature seeks or flees light.</div>
+      <p>Aatish Bhatia and Arkarup Banerjee give a light‑eating “spark” eyes and flippers. Wired straight, two eyes make it steer away from the light; crossing the wires makes it steer toward it.</p>
+      <div class="src">Myriad · discussed on Lobsters</div>
+      <div class="link">aatishb.com/myriad/lets-build-a-brain</div>
+    </article>
+  </div>
+</section>
+
+<section class="page">
+  <div class="runhead"><b>The Main Branch Journal</b><span>Tuesday, November 3, 2026 · Page 4</span></div>
+
+  <div class="sec" style="border-top: none; margin-top: 24px">
+    <h4>Engineering practice</h4>
+    <article>
+      <h3>Stripe moved $1B of its own vendor payments onto its product</h3>
+      <div class="why">A staged rollout pattern for moving money, with the lessons it surfaced.</div>
+      <p>Stripe makes nearly 20,000 vendor payments a year in 70+ markets. It began in February 2026 with one low‑dollar payment per US flow, then four waves, raising amounts only after the last wave nearly all succeeded. New‑market setup fell from up to six weeks to one; success held at 99.9%.</p>
+      <div class="src">Stripe</div>
+      <div class="link">stripe.com/blog/stripe-on-stripe-what-we-learned-moving-1b-in-vendor-payments-to-global-payouts</div>
+    </article>
+    <article>
+      <h3>Why good developers are wary of agentic development</h3>
+      <div class="why">The caution is about production, not fear of change; use it.</div>
+      <p>Thoughtworks CTO Rachel Laycock says experienced developers hesitate because built is not the same as working in production. She asks leaders for time and permission to get things wrong, not counting agent output, and asks developers to test their own assumptions.</p>
+      <div class="src">martinfowler.com</div>
+      <div class="link">martinfowler.com/rachels-ramblings/good-devs-wary.html</div>
+    </article>
+  </div>
+
+
+  <div class="sec">
+    <h4>From the forums</h4>
+    <div class="threads">
+      <div>
+        <b>HN: Postgres 19 is late</b>
+        <p>A summer of AI‑assisted bug hunting in Postgres found serialization anomalies, foreign key and planner bugs; the commenter reported a dozen or two of hundreds of candidates.</p>
+        <div class="link">news.ycombinator.com/item?id=50312408</div>
+      </div>
+      <div>
+        <b>HN: AI agents on 50 tax assignments</b>
+        <p>Surge AI’s leader passes only 10.8%. Yet one reader’s model found an accountant’s return had a refund nearly $2k too low; an expat’s caught a wrong exchange rate.</p>
+        <div class="link">news.ycombinator.com/item?id=50275626</div>
+      </div>
+      <div>
+        <b>Rails: optimizer_hints vanish on update_all</b>
+        <p>Hints reach every SELECT but are dropped from bulk UPDATE and DELETE, so the bad plan returns on writes. PR #59313 emits them.</p>
+        <div class="link">discuss.rubyonrails.org/t/optimizer-hints-is-silently-dropped-from-update-all-and-delete-all/91796</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h4>Also worth a click</h4>
+    <ul class="also">
+      <li><b>A quiet Rails app:</b> which junk requests become 500s, and why. <span class="link">island94.org/2026/10/bad-requests-and-the-dream-of-a-quiet-rails-app</span></li>
+      <li><b>I don’t trust ON DELETE CASCADE:</b> cascades plus a migration equal an outage. <span class="link">planetscale.com/blog/i-dont-like-delete-cascade</span></li>
+      <li><b>Carton:</b> runtime module boundaries for Ruby 4 on Ruby::Box. <span class="link">carton.dtcristo.com</span></li>
+      <li><b>pull_request_target</b> blocked by default in public repos from December 2. <span class="link">github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2</span></li>
+      <li><b>Outcrop:</b> point your phone at a landscape to see its geology. <span class="link">outcrop.rocks</span></li>
+    </ul>
+  </div>
+</section>
+
+</body>
+</html>

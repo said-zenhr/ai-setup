@@ -1,3 +1,6 @@
 .DS_Store
 *.bak.*
 node_modules/
+__pycache__/
+# company-specific rules and lists stay on the machine
+config/rules/local/
