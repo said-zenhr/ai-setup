@@ -22,7 +22,7 @@ Or, inside a Claude Code session, just the plugins:
 .claude-plugin/marketplace.json   # marketplace "said": lists the plugins below
 plugins/
   said-skills/                    # my own skills + the "Terse" output style
-  scribe/                         # Obsidian vault recorder (hooks + skills + commands)
+  scribe/                         # Obsidian vault recorder + vault-export (sanitized zip to a personal vault)
   plain/                          # STE100 replies with a 30-900 word cap (hooks + command)
   pr-guards/                      # blocks PRs without a filled Tested block, on repos listed locally
   training-wheels/                # learning guardrails for junior devs (disabled by default)
