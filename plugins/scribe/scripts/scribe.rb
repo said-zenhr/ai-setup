@@ -17,6 +17,9 @@ require "time"
 VAULT = File.expand_path(ENV.fetch("SCRIBE_VAULT", "~/Desktop/workspace/vault"))
 TODOS = File.join(VAULT, "TODOS.md")
 SDIR  = File.expand_path("~/.claude/scribe")
+# Employer-specific values (ticket keys, repo labels, link examples, owner line) live in an untracked
+# local file so they never land in this public repo: ~/.claude/rules/local/scribe.json
+LOCAL = (JSON.parse(File.read(File.expand_path("~/.claude/rules/local/scribe.json"))) rescue {})
 
 # word budgets by note kind (body only, frontmatter excluded)
 BUDGETS = { "session" => 80, "daily" => 350, "weekly" => 400, "meeting" => 100, "evergreen" => 150, "todo" => 20, "default" => 120 }.freeze
@@ -29,8 +32,9 @@ end
 # Tickets, PRs and advisories must be links. Anything already inside a link, code span or URL is fine,
 # and YAML lines (`tickets:` lists, `key: value`) are data, not prose.
 REF_PROTECT = /```.*?```|`[^`\n]*`|!?\[[^\]\n]*\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|<[^>\n]*>|https?:\/\/\S+/m
-JIRA_KEYS = %w[ABC].freeze
-BARE_REF = /\b(?:#{JIRA_KEYS.join('|')}|CVE-\d{4}|PYSEC-\d{4})-\d+\b|\bPRs?\s+#?\d+|(?<![\w\/#!\[&])#\d+\b(?![-\w])|\b(?:app|web)[#!]\d+\b/
+JIRA_KEYS = LOCAL.fetch("jira_keys", %w[ABC]).freeze
+REPO_LABELS = LOCAL.fetch("repo_labels", %w[app web]).freeze
+BARE_REF = /\b(?:#{JIRA_KEYS.join('|')}|CVE-\d{4}|PYSEC-\d{4})-\d+\b|\bPRs?\s+#?\d+|(?<![\w\/#!\[&])#\d+\b(?![-\w])|\b(?:#{REPO_LABELS.map { |r| Regexp.escape(r) }.join('|')})[#!]\d+\b/
 
 def bare_refs(content)
   prose = body_of(content).lines.reject { |l| l =~ /\A\s*(-\s+\S+\s*|[\w-]+:.*)\z/ }.join
@@ -65,9 +69,8 @@ def cmd_gate
   end
   refs = bare_refs(content)
   unless refs.empty?
-    problems << "unlinked references #{refs.first(5).join(', ')} — link every ticket, PR and page: " \
-                "[ABC-1](https://example.atlassian.net/browse/ABC-1), [#12](https://github.com/acme/app/pull/12), " \
-                "[web!3](https://bitbucket.org/acme/web/pull-requests/3), [Page title](confluence url)"
+    problems << "unlinked references #{refs.first(5).join(', ')} — link every ticket, PR and page: " +
+                LOCAL.fetch("link_examples", "[ABC-1](https://example.atlassian.net/browse/ABC-1), [#12](https://github.com/acme/app/pull/12), [Page title](confluence url)")
   end
   return if problems.empty?
 
@@ -175,7 +178,7 @@ def cmd_context
   todos = File.exist?(TODOS) ? File.read(TODOS).scan(/^- \[ \]/).size : 0
 
   puts "# Sai'd's vault context (#{VAULT})"
-  puts "Vault owner context. Vault conventions: AGENTS.md. Open todos: #{todos} (`scribe.rb todo due`)."
+  puts "#{LOCAL.fetch("owner_line", "Vault owner context.")} Vault conventions: AGENTS.md. Open todos: #{todos} (`scribe.rb todo due`)."
   puts "Before working on a project below, Read its note: the anchor at the top holds state, decisions with rejected alternatives, constraints and open questions."
   puts "At pause points and session end, update that anchor in place (State, Decisions, Open questions, `updated:`)."
   puts "", "## Active and paused projects"

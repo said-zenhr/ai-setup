@@ -2,7 +2,7 @@
 
 AI guardrails a junior dev built for themselves so AI assists learning
 instead of replacing it. Evidence basis: Anthropic RCT 2026 — code delegation
-harms learning, conceptual inquiry doesn't. See MEMORY.md for history/decisions.
+harms learning, conceptual inquiry doesn't.
 
 ## Layout
 
@@ -34,7 +34,7 @@ Never regenerate the sig to hide a tamper.
 
 ## Dev loop
 
-Test:    see MEMORY.md "manual test recipe"
+Test:    pipe a sample PreToolUse JSON into `ruby scripts/tw.rb gate` and check the decision
 Release: bump version in `.claude-plugin/plugin.json` (cache is version-pinned,
          no bump = stale install), then
          `claude plugin marketplace update training-wheels &&

@@ -35,7 +35,7 @@ copy would rot. To restore hooks on a new machine, install Orca — not this rep
 
 ## Own skills (`plugins/said-skills/skills`)
 
-bro, code-mentor, concise-output, daily-work-note, describe-pr, engineer-agent-builder, morning-brief, rails-code-review, release-ticket-title, terse-executor.
+bro, code-mentor, concise-output, daily-paper, describe-pr, engineer-agent-builder, morning-brief, rails-code-review, terse-executor. Employer-specific skills stay in `~/.claude/skills` only.
 
 ## Own plugins
 
