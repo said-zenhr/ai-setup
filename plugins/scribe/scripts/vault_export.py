@@ -39,11 +39,14 @@ SKIP_DIRS = {".obsidian", ".git", ".trash"}
 LEAKS = [
     r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b",  # emails
     # ponytail: ticket keys minus a short list of public standards; extend the list when a public term trips it
-    r"\b(?!(?:UTF|SHA|ISO|CVE|TLS|AES|UTC|GMT)-\d)[A-Z][A-Z0-9]+-\d+\b",
+    r"\b(?!(?:UTF|SHA|ISO|CVE|TLS|AES|UTC|GMT|GPT)-\d)[A-Z][A-Z0-9]+-\d+\b",
     r"(?i)\b(?:[\w-]+\.)+(?:internal|local|corp|lan|intranet|intra)\b",  # internal host names
-    r"\b(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2,3}\b",  # private IPs
+    # private IPv4, all four octets, so a version such as 10.15.7 does not match
+    r"(?<![\d.])(?:(?:10|127)(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})(?![\d.]*\d)",
 ]
-PUBLIC_HOSTS = ["wikipedia.org", "arxiv.org", "github.com", "nist.gov", "medium.com", "reddit.com",
+# a bare host allows the host and its subdomains; host/path allows only that path prefix.
+# github.com is not public as a whole: an org path ships the org name, so orgs are listed one by one.
+PUBLIC_HOSTS = ["wikipedia.org", "arxiv.org", "github.com/anthropics", "nist.gov", "medium.com", "reddit.com",
                 "stackoverflow.com", "mozilla.org", "python.org", "ruby-doc.org", "rubyonrails.org",
                 "anthropic.com", "claude.com", "obsidian.md", "example.com"]
 SECRETS = [  # every profile
@@ -87,10 +90,11 @@ def add_alias(real, alias, home=HOME):
     if alias != PUBLIC:
         if any(a.lower() == alias.lower() for _, a in rows):
             raise SystemExit(f"alias {alias!r} already stands for another name; pick another")
-        if any(re.search(word(r), alias, re.I) for r, _ in rows + [(real, "")]):
+        if any(re.search(word(r), alias, re.I) for r, a in rows + [(real, "")] if a != PUBLIC):
             raise SystemExit(f"alias {alias!r} contains a real name; pick another")
         if any(a != PUBLIC and re.search(word(real), a, re.I) for _, a in rows):
-            raise SystemExit(f"{real!r} appears inside an existing alias; it cannot be aliased safely")
+            raise SystemExit(f"{real!r} appears inside an existing alias, so it cannot be aliased. If it is a public "
+                             f"word, run: alias {real!r} \"=\"; otherwise rename the note or that alias")
     home.mkdir(parents=True, exist_ok=True)
     with open(home / "aliases.tsv", "a") as f:
         f.write(f"{real}\t{alias}\n")
@@ -239,6 +243,13 @@ def draft(rel, vault=VAULT, home=HOME):
                 keep.append(l)
         body = ("---\n" + "\n".join(keep) + "\n---\n" if keep else "") + body[m.end():]
 
+    known = {r.lower() for r, _ in aliases(home)} | public(home) | exported
+    stuck = sorted({n for n in (t.strip().split("/")[-1] for t in LINK.findall(body)) if n.lower() not in known
+                    and any(a != PUBLIC and re.search(word(n), a, re.I) for _, a in aliases(home))})
+    if stuck:  # refuse before any auto-alias, so a refused draft leaves the table as it was
+        raise SystemExit(f"draft refused: {', '.join(stuck)} appear inside existing aliases. For a public word run "
+                         f"alias \"<name>\" \"=\"; otherwise rename the alias or the note.")
+
     def link(m):
         bang, target = m.group(1), m.group(2).strip()
         name = target.split("/")[-1]
@@ -257,13 +268,32 @@ def draft(rel, vault=VAULT, home=HOME):
     return out
 
 
-def scan(out, pats):
+URL = re.compile(r"(?i)(?:https?://|(?<![\w./@-])(?=(?:[a-z0-9-]+\.){2,}[a-z]{2,}/|github\.com/))"
+                 r"([^\s)>\]\"'`]+)")
+
+
+def url_hits(line, allow):
+    """URLs (with or without a scheme) whose host/path is not on the allow list."""
+    bad = []
+    for m in URL.finditer(line):
+        where = m.group(1).lower().split("@")[-1]
+        host = re.split(r"[:/?#]", where, maxsplit=1)[0]
+        path = host + "/" + where[len(host):].lstrip(":0123456789").lstrip("/")
+        if not any((path + "/").startswith(a.rstrip("/") + "/") if "/" in a else host == a or host.endswith("." + a)
+                   for a in allow):
+            bad.append(m.group(0))
+    return bad
+
+
+def scan(out, pats, allow=None):
     hits = []
     for f in sorted(out.rglob("*")):
         if f.is_file():
             rel = f.relative_to(out).as_posix()
             for n, line in enumerate([rel] + f.read_text(errors="ignore").splitlines()):
                 hits += [f"{rel}:{n}: {m.group(0)!r} ({p.pattern[:60]})" for p in pats for m in [p.search(line)] if m]
+                if allow is not None:
+                    hits += [f"{rel}:{n}: {u!r} (URL to a host not in public-hosts.txt)" for u in url_hits(line, allow)]
     return hits
 
 
@@ -279,10 +309,9 @@ def check(name="personal", home=HOME, vault=VAULT):
         titles = {stem(r) for r, _ in notes(vault) if r.endswith(".md")} - exported - pub
         names = [r for r, a in rows if a != PUBLIC] + sorted(titles)
         pats.append(re.compile("|".join(word(n) for n in sorted(set(map(str.lower, names)), key=len, reverse=True)), re.I))
-        hosts = PUBLIC_HOSTS + lines(home / "public-hosts.txt")
-        ok = "|".join(re.escape(h.lower()) for h in hosts)
-        pats.append(re.compile(rf"(?i)https?://(?!(?:[\w-]+\.)*(?:{ok})(?:[:/?#\s)>\]\"'`]|$))[^\s)>\]\"'`]+"))
         pats += [re.compile(p) for p in LEAKS] + [re.compile(p, re.I) for p in extra]
+        allow = [h.lower().strip() for h in PUBLIC_HOSTS + lines(home / "public-hosts.txt")]
+        return scan(home / name / "out", pats, allow)
     return scan(home / name / "out", pats)
 
 
@@ -354,6 +383,8 @@ def selftest():
             except SystemExit:
                 pass
         add_alias("Wikipedia", "=", home)
+        add_alias("Rails", "=", home)
+        assert add_alias("Acme Gem", "the Rails gem", home) == "the Rails gem"  # a public word inside an alias is fine
         p = aliases(home)
         assert alias_text("acme pay and Acme, not Acmeish; Wikipedia", p) == "the payments app and the company, not Acmeish; Wikipedia"
         # blocked(): quoted, listed and inline-list types, any folder case
@@ -377,6 +408,16 @@ def selftest():
         skip("Templates/People Template.md", "empty", "personal", vault, home)
         assert status("personal", vault, home)[1] == []
         assert pack("personal", vault, home, zd)[0] == 1  # nothing rewritten yet
+        # a link title that sits inside an alias: draft refuses before it changes the table
+        (vault / "Notes/payments.md").write_text("---\ntype: idea\n---\n")
+        src.write_text(mk + "See [[payments]] and [[Zed]].\n")
+        before = (home / "aliases.tsv").read_text()
+        try:
+            draft("Notes/Acme Pay retries.md", vault, home)
+            raise AssertionError("draft accepted a name inside an alias")
+        except SystemExit as e:
+            assert "payments" in str(e) and (home / "aliases.tsv").read_text() == before, e
+        (vault / "Notes/payments.md").unlink()
         # Important 1: every link target goes through the table; unknown names get an alias on the spot
         src.write_text("---\ntype: evergreen\nexport: personal\nproject:\n  - \"[[Acme Pay]]\"\n---\n"
                        "Ask [[Jane Roe|Jane]] about [[Acme Pay retries]], [[Rob Stone|Rob]], [[Bob]] and "
@@ -390,11 +431,14 @@ def selftest():
         for leak in ["Ask jane roe.", "See ABC-123.", "mail a@b.io", "host Intra.Example", "[[Acme]]",
                      "password: hunter2hunter2", "-----BEGIN RSA PRIVATE KEY-----", "as idea says",
                      "Rob Stone said", "[docs](https://wiki.corp.example/x)", "curl http://10.0.3.7:8080",
-                     "db.internal is slow", "see https://evil-wikipedia.org.attacker.io/x"]:
+                     "db.internal is slow", "see https://evil-wikipedia.org.attacker.io/x",
+                     "https://github.com/acme-private/billing/pull/412", "github.com/acme-private/billing",
+                     "tracker.acmecorp.io/browse/X", "wiki.acmecorp.io/runbooks", "ssh 192.168.1.20"]:
             o.write_text(leak)
             assert check("personal", home, vault), leak
         o.write_text("Ask [[Colleague A]]. Encode UTF-8, hash SHA-256. Set password: <yours>. "
-                     "See https://en.wikipedia.org/wiki/X and [[Wikipedia]].")
+                     "See https://en.wikipedia.org/wiki/X and [[Wikipedia]], https://github.com/anthropics/x. "
+                     "Runs on macOS 10.15.7 with GPT-4; mirrors old.reddit.com and safereddit.com; edit rl.py.")
         assert check("personal", home, vault) == [], check("personal", home, vault)
         code, msg = pack("personal", vault, home, zd, export_id=20260101000000)
         assert code == 0 and "skipped: 2" in msg, msg
@@ -408,18 +452,18 @@ def selftest():
         (pv / "mine.md").write_text("personal")
         (pv / "Work/stale.md").write_text("hand-made")
 
-        def imp(zpath, prof="personal", vault_dir=pv, manifest=None):
+        def imp(zpath, vault_dir=pv, manifest=None, extra=()):
             d = Path(tempfile.mkdtemp(dir=t))
             zipfile.ZipFile(zpath).extractall(d)
             if manifest:
                 (d / "manifest.json").write_text(manifest)
-            return subprocess.run(["sh", str(d / "import.sh"), str(vault_dir)] + ([prof] if prof else []),
+            return subprocess.run(["sh", str(d / "import.sh"), str(vault_dir), *extra],
                                   capture_output=True, text=True)
         r = imp(msg[0])
         assert r.returncode == 1 and "no import made it" in r.stderr, r  # a hand-made Work/ is never replaced
         (pv / "Work/stale.md").unlink()
         (pv / "Work").rmdir()
-        assert imp(msg[0], prof=None).returncode != 0  # profile argument is required
+        assert imp(msg[0], extra=["internal"]).returncode == 2  # no argument can choose the profile
         r = imp(msg[0])
         assert r.returncode == 0 and "imported personal export 20260101000000" in r.stdout, r
         assert sorted(p.name for p in (pv / "Work").rglob("*")) == [".export-manifest.json", "Notes", "the payments app retries.md"]
@@ -443,13 +487,20 @@ def selftest():
         code, msg = pack("internal", vault, home, zd, export_id=20270101000000)
         assert code == 0 and "profile: internal" in msg, msg
         assert zipfile.ZipFile(msg[0]).read("Work/Notes/1on1.md") == b"---\ntype: meeting\n---\nAcme with Jane Roe, ABC-123\n"
-        # Important 3: an internal zip never lands in a personal vault, fresh or not
+        # an internal zip lands only in a vault a human marked internal; no marker = personal, fresh vault included
         fresh = t / "fresh"
         fresh.mkdir()
-        for target, prof in [(pv, "internal"), (pv, "personal"), (fresh, "personal")]:
-            r = imp(msg[0], prof, target)
-            assert r.returncode == 1 and "refused" in r.stderr, (target, prof, r)
+        for target in (pv, fresh):
+            r = imp(msg[0], target)
+            assert r.returncode == 1 and "accepts personal exports only" in r.stderr, (target, r)
         assert list(fresh.iterdir()) == []
+        (fresh / ".vault-export-profile").write_text("Internal\n")  # anything but personal|internal: refused
+        assert imp(msg[0], fresh).returncode == 1
+        (fresh / ".vault-export-profile").write_text("internal\n")
+        r = imp(msg[0], fresh)
+        assert r.returncode == 0 and "imported internal export" in r.stdout, r
+        r = imp(zd / "vault-export-personal-20260101000000.zip", fresh)
+        assert r.returncode == 1 and "accepts internal exports only" in r.stderr, r
         (vault / "Notes/1on1.md").write_text("---\nexport: internal\n---\nAKIAABCDEFGHIJKLMNOP\n")
         assert pack("internal", vault, home, zd)[0] == 1
     print("selftest OK")

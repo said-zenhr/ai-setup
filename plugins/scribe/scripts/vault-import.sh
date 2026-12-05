@@ -1,15 +1,23 @@
 #!/bin/sh
 # Import a vault export. Run from the unzipped export folder:
-#   sh import.sh /path/to/vault <profile>
-# <profile> must match the export's profile (see IMPORT.md), so an internal export never lands
-# in a personal vault by accident, fresh vault included.
+#   sh import.sh /path/to/vault
+# The vault decides what it accepts, never the zip or the agent: a vault takes an internal export
+# only when a human has written the word internal into <vault>/.vault-export-profile.
+# No marker means personal. Any other marker content is refused.
 # Replaces <vault>/Work/ with this export's Work/. Touches nothing else in the vault.
 # Same export id as the one already imported: no change. Older export or other profile: refused.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-vault=${1:?usage: sh import.sh /path/to/vault <profile>}
-want=${2:?usage: sh import.sh /path/to/vault <profile>; the profile is named in IMPORT.md}
+[ $# -eq 1 ] || { echo "usage: sh import.sh /path/to/vault" >&2; exit 2; }
+vault=$1
 [ -d "$vault" ] || { echo "not a folder: $vault" >&2; exit 2; }
+accepts=personal
+if [ -e "$vault/.vault-export-profile" ]; then
+  accepts=$(tr -d ' \t\r\n' < "$vault/.vault-export-profile")
+  case $accepts in personal | internal) ;; *)
+    echo "refused: $vault/.vault-export-profile must hold personal or internal" >&2; exit 1 ;;
+  esac
+fi
 [ -f "$here/manifest.json" ] && [ -d "$here/Work" ] || { echo "run this from the unzipped export folder" >&2; exit 2; }
 
 id_of() { sed -n 's/^ *"id": *\([0-9]*\),*$/\1/p' "$1" | head -1; }
@@ -18,7 +26,8 @@ numeric() { case $1 in '' | *[!0-9]*) return 1 ;; esac; }
 new=$(id_of "$here/manifest.json")
 profile=$(profile_of "$here/manifest.json")
 numeric "$new" || { echo "refused: manifest id is not a number" >&2; exit 1; }
-[ "$want" = "$profile" ] || { echo "refused: this is a $profile export, not $want" >&2; exit 1; }
+[ "$profile" = "$accepts" ] || {
+  echo "refused: this is a $profile export and $vault accepts $accepts exports only" >&2; exit 1; }
 old=0
 if [ -f "$vault/Work/.export-manifest.json" ]; then
   old=$(id_of "$vault/Work/.export-manifest.json")

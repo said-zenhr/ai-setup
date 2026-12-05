@@ -51,12 +51,14 @@ private IP, or a URL whose host is not public (built-in list plus `public-hosts.
    colleague, system, repo, service, team or channel, run `vault_export.py alias "<real>" "<alias>"`.
    It prints the alias in use; an existing name keeps its alias forever. Style: people
    `Colleague A`, `Colleague B` …; the employer `the company`; products and repos by role
-   (`the monolith`, `the billing system`). For a public name (a book author, a tool, a
+   (`the monolith`, `the billing system`). Pick alias words that are not also note titles: the
+   title scan blocks them, and draft refuses a link whose title sits inside an alias. For a public name (a book author, a tool, a
    category hub, a generic word that is also a note title) run `vault_export.py alias "<name>" "="`:
    it stays as is and the title scan skips it. Never mark a company, colleague or system as
    public. Any link target still without an alias at draft time gets `Colleague X` (person
    notes) or `Topic X` automatically. Add colleague first names to `leak-patterns.txt`, and public
-   hosts of URLs you keep to `public-hosts.txt`.
+   hosts of URLs you keep to `public-hosts.txt` (a host, or `github.com/<org>` for a public org; the
+check covers URLs with and without a scheme).
 4. **Rewrite** each new or changed note:
    - `vault_export.py draft "<path>"` writes a first pass to `personal/out/`: aliases applied,
      frontmatter cut to `type`, `description`, `tags` (templates, hubs and bases keep theirs),
@@ -80,8 +82,9 @@ private IP, or a URL whose host is not public (built-in list plus `public-hosts.
 ## Import side
 
 The zip holds `Work/`, `manifest.json` (id, profile, source hash per note), `import.sh` and
-`IMPORT.md`. Unzip it, then `sh import.sh "<vault>" <profile>`; the profile argument must match
-the export. Same id: no change. Wrong profile argument, non-numeric or older id, another profile
-in `<vault>/Work/`, or a `Work/` no import made: refused. An internal export never goes to a
-personal device. Otherwise `Work/` is replaced
+`IMPORT.md`. Unzip it, then `sh import.sh "<vault>"`. The vault decides what it accepts: a vault
+takes internal exports only when its owner has written `internal` into
+`<vault>/.vault-export-profile`; no file means personal. Never create that file for anyone.
+Same id: no change. Profile the vault does not accept, non-numeric or older id, or a `Work/` no
+import made: refused. Otherwise `Work/` is replaced
 in one swap; nothing outside it is touched. Never edit `Work/` by hand.

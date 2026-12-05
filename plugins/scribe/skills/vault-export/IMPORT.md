@@ -7,16 +7,18 @@ This folder is a one-way export of notes from a work vault. `Work/` holds every 
 
 - `personal`: general learnings, templates and hubs. Company, people and system names are
   replaced by aliases. It may go into a personal vault.
-- `internal`: real names and work notes. It belongs on a company device only. If the profile
-  above is `internal` and this is a personal device, stop: do not import, and say why.
+- `internal`: real names and work notes. It belongs on a company device only.
+
+The target vault decides what it accepts: `import.sh` takes an internal export only into a vault
+whose owner has put the word `internal` in `<vault>/.vault-export-profile`. Without that file the
+vault accepts personal exports only. Never create, edit or delete that file; only its owner does.
 
 For a Claude agent that imports it:
 
 1. Ask for the vault path if you do not know it.
-2. Run `sh import.sh "<vault path>" {profile}` from this folder. The profile argument must match
-   the export; never pass another profile to make it pass.
-3. Report the line it prints: imported, already imported (no change), or refused (wrong profile,
-   older export, a `Work/` that holds the other profile or that no import made).
+2. Run `sh import.sh "<vault path>"` from this folder.
+3. Report the line it prints: imported, already imported (no change), or refused (the vault does
+   not accept this profile, older export, a `Work/` that no import made). On a refusal, stop.
 
 Rules:
 - Never edit files in `<vault>/Work/` by hand. The next import replaces the whole folder.
