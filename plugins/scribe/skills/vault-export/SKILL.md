@@ -20,9 +20,15 @@ Below, `vault_export.py X` means that call. Selection rules per profile live in
 
 Never add a way around the personal leak check. Never mark a note that holds a secret or credential.
 
-Private files (never in a repo, never in the zip) live in `~/.claude/rules/local/vault-export/`:
-`aliases.tsv` (real<TAB>alias), `leak-patterns.txt` (extra case-insensitive regexes: hosts,
-repo names, internal domains, colleague first names), and per profile `state.json` and `out/`.
+Private files (never in a repo, never in the zip) live in `~/.claude/rules/local/vault-export/`
+(a fixed path): `aliases.tsv` (real<TAB>alias; alias `=` marks a public name), `leak-patterns.txt`
+(extra case-insensitive regexes: repo names, internal domains, colleague first names),
+`public-hosts.txt` (hosts a URL may point to), and per profile `state.json` and `out/`.
+
+The personal leak check fails closed. It blocks when `aliases.tsv` or `leak-patterns.txt` is
+empty, and on any hit of: a real name from the table, the title of any vault note that is not
+exported (people, sessions and projects included), a ticket key, an email, an internal host or
+private IP, or a URL whose host is not public (built-in list plus `public-hosts.txt`).
 
 ## Personal run
 
@@ -45,13 +51,18 @@ repo names, internal domains, colleague first names), and per profile `state.jso
    colleague, system, repo, service, team or channel, run `vault_export.py alias "<real>" "<alias>"`.
    It prints the alias in use; an existing name keeps its alias forever. Style: people
    `Colleague A`, `Colleague B` …; the employer `the company`; products and repos by role
-   (`the monolith`, `the billing system`). Public tech (Rails, Postgres, Obsidian, Claude) is
-   not a name. Add colleague first names and internal hosts to `leak-patterns.txt`.
+   (`the monolith`, `the billing system`). For a public name (a book author, a tool, a
+   category hub, a generic word that is also a note title) run `vault_export.py alias "<name>" "="`:
+   it stays as is and the title scan skips it. Never mark a company, colleague or system as
+   public. Any link target still without an alias at draft time gets `Colleague X` (person
+   notes) or `Topic X` automatically. Add colleague first names to `leak-patterns.txt`, and public
+   hosts of URLs you keep to `public-hosts.txt`.
 4. **Rewrite** each new or changed note:
    - `vault_export.py draft "<path>"` writes a first pass to `personal/out/`: aliases applied,
      frontmatter cut to `type`, `description`, `tags` (templates, hubs and bases keep theirs),
      links to exported notes kept, other links turned to plain text, other embeds dropped.
-   - Then edit that output file. Drop ticket keys, PR numbers, internal URLs and paths, emails,
+   - Then edit that output file. Replace `Topic X` with plain words where the sentence needs it.
+     Drop ticket keys, PR numbers, internal URLs and paths, emails,
      customer numbers, internal identifiers (env vars, flag names). Fix grammar the aliases broke
      ("the the"). Keep the lesson. If nothing general remains, remove the mark and `skip` it.
 5. `vault_export.py pack`. It fails on any output older than its source, any leak or secret hit.
@@ -69,6 +80,8 @@ repo names, internal domains, colleague first names), and per profile `state.jso
 ## Import side
 
 The zip holds `Work/`, `manifest.json` (id, profile, source hash per note), `import.sh` and
-`IMPORT.md`. Unzip it, then `sh import.sh "<vault>"`. Same id: no change. Older id, another
-profile in `<vault>/Work/`, or a `Work/` no import made: refused. Otherwise `Work/` is replaced
+`IMPORT.md`. Unzip it, then `sh import.sh "<vault>" <profile>`; the profile argument must match
+the export. Same id: no change. Wrong profile argument, non-numeric or older id, another profile
+in `<vault>/Work/`, or a `Work/` no import made: refused. An internal export never goes to a
+personal device. Otherwise `Work/` is replaced
 in one swap; nothing outside it is touched. Never edit `Work/` by hand.

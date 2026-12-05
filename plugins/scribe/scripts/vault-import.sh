@@ -1,22 +1,29 @@
 #!/bin/sh
-# Import a vault export into a personal vault. Run from the unzipped export folder:
-#   sh import.sh /path/to/personal/vault
+# Import a vault export. Run from the unzipped export folder:
+#   sh import.sh /path/to/vault <profile>
+# <profile> must match the export's profile (see IMPORT.md), so an internal export never lands
+# in a personal vault by accident, fresh vault included.
 # Replaces <vault>/Work/ with this export's Work/. Touches nothing else in the vault.
 # Same export id as the one already imported: no change. Older export or other profile: refused.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-vault=${1:?usage: sh import.sh /path/to/personal/vault}
+vault=${1:?usage: sh import.sh /path/to/vault <profile>}
+want=${2:?usage: sh import.sh /path/to/vault <profile>; the profile is named in IMPORT.md}
 [ -d "$vault" ] || { echo "not a folder: $vault" >&2; exit 2; }
 [ -f "$here/manifest.json" ] && [ -d "$here/Work" ] || { echo "run this from the unzipped export folder" >&2; exit 2; }
 
-id_of() { sed -n 's/^ *"id": *\([0-9]*\).*/\1/p' "$1" | head -1; }
+id_of() { sed -n 's/^ *"id": *\([0-9]*\),*$/\1/p' "$1" | head -1; }
 profile_of() { sed -n 's/^ *"profile": *"\([a-z]*\)".*/\1/p' "$1" | head -1; }
+numeric() { case $1 in '' | *[!0-9]*) return 1 ;; esac; }
 new=$(id_of "$here/manifest.json")
 profile=$(profile_of "$here/manifest.json")
+numeric "$new" || { echo "refused: manifest id is not a number" >&2; exit 1; }
+[ "$want" = "$profile" ] || { echo "refused: this is a $profile export, not $want" >&2; exit 1; }
 old=0
 if [ -f "$vault/Work/.export-manifest.json" ]; then
   old=$(id_of "$vault/Work/.export-manifest.json")
   had=$(profile_of "$vault/Work/.export-manifest.json")
+  numeric "$old" || { echo "refused: $vault/Work/.export-manifest.json has no numeric id" >&2; exit 1; }
   if [ "$had" != "$profile" ]; then
     echo "refused: $vault/Work holds the $had profile; this is a $profile export. Use another vault." >&2; exit 1
   fi
@@ -28,10 +35,14 @@ if [ "$new" -lt "$old" ]; then echo "refused: export $new is older than the impo
 
 tmp="$vault/.Work.new.$$"
 trash="$vault/.Work.old.$$"
-trap 'rm -rf "$tmp" "$trash"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp"
 cp -R "$here/Work/." "$tmp/"
 cp "$here/manifest.json" "$tmp/.export-manifest.json"
 [ -d "$vault/Work" ] && mv "$vault/Work" "$trash"
-mv "$tmp" "$vault/Work"
+if ! mv "$tmp" "$vault/Work"; then
+  [ -d "$trash" ] && mv "$trash" "$vault/Work"  # put the old Work/ back
+  echo "failed: could not move the new Work/ into place; the old one is unchanged" >&2; exit 1
+fi
+rm -rf "$trash"
 echo "imported $profile export $new: $(find "$vault/Work" -type f ! -name .export-manifest.json | wc -l | tr -d ' ') files in $vault/Work (was ${old})"

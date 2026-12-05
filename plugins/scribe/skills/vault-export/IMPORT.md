@@ -2,19 +2,23 @@
 
 Profile: **{profile}**.
 
-This folder is a one-way export of notes from a work vault. The `personal` profile holds
-general learnings, templates and hubs, with company, people and system names replaced by
-aliases. The `internal` profile keeps real names and is for company devices only.
-`Work/` holds every exported note. `manifest.json` names the export id, the profile and the files.
+This folder is a one-way export of notes from a work vault. `Work/` holds every exported note.
+`manifest.json` names the export id, the profile and the files.
 
-To import, for a Claude agent on the personal laptop:
+- `personal`: general learnings, templates and hubs. Company, people and system names are
+  replaced by aliases. It may go into a personal vault.
+- `internal`: real names and work notes. It belongs on a company device only. If the profile
+  above is `internal` and this is a personal device, stop: do not import, and say why.
 
-1. Ask for the personal vault path if you do not know it.
-2. Run `sh import.sh "<vault path>"` from this folder.
-3. Report the line it prints: imported, already imported (no change), or refused (older export,
-   or a vault whose `Work/` holds the other profile).
+For a Claude agent that imports it:
+
+1. Ask for the vault path if you do not know it.
+2. Run `sh import.sh "<vault path>" {profile}` from this folder. The profile argument must match
+   the export; never pass another profile to make it pass.
+3. Report the line it prints: imported, already imported (no change), or refused (wrong profile,
+   older export, a `Work/` that holds the other profile or that no import made).
 
 Rules:
 - Never edit files in `<vault>/Work/` by hand. The next import replaces the whole folder.
-- Never copy files from `Work/` into other folders of the vault, and never move personal notes into `Work/`.
+- Never copy files from `Work/` into other folders of the vault, and never move notes into `Work/`.
 - `import.sh` touches only `<vault>/Work/`. If it fails, report the error; do not work around it.
