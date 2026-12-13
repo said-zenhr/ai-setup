@@ -18,7 +18,7 @@ Profiles (selection rules in vault_export.json):
             closed; no flag, config or env var turns them off.
   internal  Notes marked `export: personal` or `export: internal`. Real names stay. Secrets check only.
 
-Private files live in ~/.claude/rules/local/vault-export (fixed path): aliases.tsv (real<TAB>alias),
+Private files live in ~/.claude/vault-export (fixed path): aliases.tsv (real<TAB>alias),
 leak-patterns.txt (one case-insensitive regex per line), public-hosts.txt (hosts URLs may point to),
 and <profile>/state.json, <profile>/out/.
 """
@@ -27,7 +27,7 @@ from pathlib import Path
 
 VAULT = Path(os.environ.get("SCRIBE_VAULT", "~/Desktop/workspace/vault")).expanduser()
 # fixed on purpose: an env knob could point the leak check at an empty table
-HOME = Path("~/.claude/rules/local/vault-export").expanduser()
+HOME = Path("~/.claude/vault-export").expanduser()
 ZIP_DIR = Path(os.environ.get("VAULT_EXPORT_ZIP_DIR", "~/Downloads")).expanduser()
 HERE = Path(__file__).resolve().parent
 PROFILES = json.loads((HERE / "vault_export.json").read_text())
