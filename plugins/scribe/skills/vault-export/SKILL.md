@@ -20,7 +20,7 @@ Below, `vault_export.py X` means that call. Selection rules per profile live in
 
 Never add a way around the personal leak check. Never mark a note that holds a secret or credential.
 
-Private files (never in a repo, never in the zip) live in `~/.claude/rules/local/vault-export/`
+Private files (never in a repo, never in the zip) live in `~/.claude/vault-export/`
 (a fixed path): `aliases.tsv` (real<TAB>alias; alias `=` marks a public name), `leak-patterns.txt`
 (extra case-insensitive regexes: repo names, internal domains, colleague first names),
 `public-hosts.txt` (hosts a URL may point to), and per profile `state.json` and `out/`.
