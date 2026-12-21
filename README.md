@@ -24,7 +24,7 @@ plugins/
   said-skills/                    # my own skills + the "Terse" output style
   scribe/                         # Obsidian vault recorder + vault-export (sanitized zip to a personal vault)
   plain/                          # STE100 replies with a 30-900 word cap (hooks + command)
-  pr-guards/                      # blocks PRs without a filled Tested block, on repos listed locally
+  pr-guards/                      # PR Tested + Done means gate; worker Stop gate
   training-wheels/                # learning guardrails for junior devs (disabled by default)
 config/
   settings.json                   # sanitized ~/.claude/settings.json (model, effort, plugins, status line)
@@ -51,7 +51,7 @@ install.sh                        # the one-shot installer
 | `said-skills` | `/terse-executor`, `/rails-code-review`, `/describe-pr`, `/morning-brief`, `/code-mentor`, `/engineer-agent-builder`, `/daily-paper`, `/concise-output`, `/bro`, plus the **Terse** output style | on |
 | `scribe` | `/scribe`, `/scribe-backfill`, `/scribe-due`. Records decisions, meetings, insights and todos into my Obsidian vault with word budgets, link enforcement and an end-of-session safety net. Ticket keys, repo labels and the owner line come from `~/.claude/rules/local/scribe.json` | on |
 | `plain` | `/plain 1-7`, a level name (`whisper` to `essay`), a word count 30-900, or `off`. Claude replies in ASD-STE100 Simplified Technical English within a word cap from 30 to 900 words. A hook adds the rules to every prompt; a Stop hook counts words and sentences over 20 words and warns on the next turn | on |
-| `pr-guards` | A PreToolUse hook on `gh pr create` and GitHub MCP `create_pull_request`. On repos listed in `~/.claude/rules/local/pr-tested-repos.txt` (`owner` or `owner/repo` per line) it blocks the PR unless the body has a `Tested` block with two or more bullets, one real check beyond specs, and no `<placeholders>`. No list = off. Self-check: `python3 plugins/pr-guards/scripts/test_pr_tested_gate.py` | on |
+| `pr-guards` | A PreToolUse hook on `gh pr create` and GitHub MCP `create_pull_request`. On repos listed in `~/.claude/rules/local/pr-tested-repos.txt` (`owner` or `owner/repo` per line) it blocks the PR unless the body has a `Tested` block with two or more bullets, one real check beyond specs, and no `<placeholders>`, plus a `Done means` section of numbered lines each marked met / not met. No list = off. A Stop hook (`worker_stop_gate.py`) acts only when cwd is under `~/orca/workspaces/`: it blocks the stop (at most twice) when a touched PR got no new `pr-notes/<PR>.md` section (`PR_NOTES_DIR`), a long run has no wake, or the final message lacks the Done means checklist. Self-checks: `python3 plugins/pr-guards/scripts/test_pr_tested_gate.py`, `test_worker_stop_gate.py` | on |
 | `training-wheels` | `/training-wheels`, `/tw-level`, `/tw-stats`, `/tw-gaps`, plus the `tw-protocol` terminal dashboard. Socratic hints over answers, XP and kata progression, strict-mode file gate | off |
 
 ### Third-party skills

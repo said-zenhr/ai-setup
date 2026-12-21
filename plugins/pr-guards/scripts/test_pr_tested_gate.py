@@ -15,7 +15,13 @@ Fix X.
 - Env: local · sha abc123 · flags none
 - Specs: spec/x_spec.rb, 4 examples, 0 failures (fails without the fix: yes)
 - Real check: browser on demo data, result list shows 3 rows
+
+## Done means
+1. List shows rows - met: 3 rows in browser
+2. Old link works - not met: needs staging
 """
+NO_DONE = GOOD.split("## Done means")[0]
+UNMARKED = GOOD.replace("- not met: needs staging", "- pending")
 SPECS_ONLY = "## Tested\n- Specs: spec/x_spec.rb, 4 examples, 0 failures\n- CI green\n"
 PLACEHOLDERS = "Tested:\n- Env: <local | dev> · sha 1\n- Real check: <...>\n"
 ONE_BULLET = "## Tested\n- Real check: browser, ok\n\n## Notes\n- a\n- b\n"
@@ -86,6 +92,10 @@ def main():
     cases.append(("words inside a quoted prompt",
                   bash('claude -p "run: gh pr create --title t --body fix"', work), 0))
     cases.append(("other gh command", bash("gh pr view 1", work), 0))
+    write(NO_DONE)
+    cases.append(("no Done means", bash("gh pr create -t t -F body.md", work), 2))
+    write(UNMARKED)
+    cases.append(("Done means line unmarked", bash("gh pr create -t t -F body.md", work), 2))
     cases.append(("mcp good", mcp("Acme", GOOD), 0))
     cases.append(("mcp bad", mcp("Acme", "x"), 2))
     cases.append(("mcp listed owner/repo", mcp("solo", "x", "app"), 2))
