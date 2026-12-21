@@ -1,0 +1,7 @@
+{
+  "name": "loop-guard",
+  "version": "1.0.0",
+  "description": "Doom-loop nudge: after 8 edits to one file in a session (then every 4), tells the agent to stop, find the root cause and try a different approach. Never blocks.",
+  "author": { "name": "Sai'd Al-Zain" },
+  "license": "MIT"
+}
