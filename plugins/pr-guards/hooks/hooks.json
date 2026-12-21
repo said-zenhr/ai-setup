@@ -22,6 +22,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/worker_stop_gate.py\"",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

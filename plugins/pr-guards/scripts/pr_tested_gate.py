@@ -3,7 +3,8 @@
 
 Blocks `gh pr create` (Bash) and GitHub MCP create_pull_request calls on listed
 repos unless the PR body has a Tested block with at least two bullets, at least
-one bullet that is not only specs/CI, and no unfilled <placeholders>.
+one bullet that is not only specs/CI, and no unfilled <placeholders>. It also
+needs a "Done means" section: numbered lines, each marked met or not met.
 
 Repos to gate live in a local, untracked file (never commit company repo names):
   ${PR_TESTED_REPOS_FILE:-${CLAUDE_CONFIG_DIR:-~/.claude}/rules/local/pr-tested-repos.txt}
@@ -25,9 +26,12 @@ TESTED_HEAD = re.compile(r"^\s*(?:#{1,6}\s*)?\**tested\**\s*:?\s*\**\s*$", re.I)
 HEADING = re.compile(r"^\s*(?:#{1,6}\s+\S|\**[A-Z][\w /-]{1,40}\**:\s*$)")
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(\S.*)$")
 SPEC_ONLY = re.compile(r"^\**(?:specs?|rspec|tests?|ci)\b", re.I)
+DONE_HEAD = re.compile(r"^\s*(?:#{1,6}\s*)?\**done[ -]means\**\s*:?\s*\**\s*$", re.I)
+NUMBERED = re.compile(r"^\s*\d+[.)]\s+(\S.*)$")
+MET = re.compile(r"\b(?:not met|met)\b", re.I)
 PLACEHOLDER = re.compile(r"<\s*\.\.\.\s*>|<[^<>\n]*\|[^<>\n]*>")
 
-HELP = """Blocked: this PR has no filled Tested block (verify before the PR).
+HELP = """Blocked: this PR needs a filled Tested block and a Done means checklist.
 Add to the PR body, with real results (specs alone never count as tested):
 
 ## Tested
@@ -36,6 +40,9 @@ Add to the PR body, with real results (specs alone never count as tested):
 - Specs: <file>, N examples, 0 failures (fails without the fix: yes/no)
 - Real check: <browser | console | end-to-end> on <data>, result <...>
 - Edge cases / flag off: <each, pass/fail>
+
+## Done means
+1. <requirement, copied word for word> - met | not met: <evidence>
 
 Then run the same command again. Problem found: {why}"""
 
@@ -84,6 +91,31 @@ def tested_problem(text):
         else:
             return None
     return reasons[0]
+
+
+def done_means_problem(text):
+    """None when text has a Done means section whose numbered lines are all marked met / not met."""
+    lines = text.splitlines()
+    starts = [i for i, l in enumerate(lines) if DONE_HEAD.match(l)]
+    if not starts:
+        return "no 'Done means' section"
+    items = []
+    for line in lines[starts[-1] + 1:]:
+        if HEADING.match(line) and not NUMBERED.match(line):
+            break
+        m = NUMBERED.match(line)
+        if m:
+            items.append(m.group(1))
+    if not items:
+        return "Done means has no numbered lines"
+    unmarked = [i + 1 for i, t in enumerate(items) if not MET.search(t) or PLACEHOLDER.search(t)]
+    if unmarked:
+        return f"Done means line(s) {unmarked} not marked met / not met"
+    return None
+
+
+def body_problem(text):
+    return tested_problem(text) or done_means_problem(text)
 
 
 def slug_of(text):
@@ -142,7 +174,7 @@ def check_bash(command, cwd, gated):
                     body += "\n" + f.read()
             except OSError:
                 return f"cannot read body file {path}"
-    return tested_problem(body)
+    return body_problem(body)
 
 
 def check_mcp(tool_input, gated):
@@ -151,7 +183,7 @@ def check_mcp(tool_input, gated):
     slug = f"{owner}/{repo}" if owner and repo else (owner or None)
     if not is_gated(slug, gated):
         return None
-    return tested_problem(str(tool_input.get("body", "")))
+    return body_problem(str(tool_input.get("body", "")))
 
 
 def main():
