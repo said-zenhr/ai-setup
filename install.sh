@@ -42,6 +42,7 @@ inst "said-skills@$MARKETPLACE" enabled
 inst "scribe@$MARKETPLACE" enabled
 inst "plain@$MARKETPLACE" enabled
 inst "pr-guards@$MARKETPLACE" enabled
+inst "loop-guard@$MARKETPLACE" enabled
 inst "training-wheels@$MARKETPLACE" disabled
 grep -v '^\s*#' "$HERE/third-party/plugins.txt" | grep -v '^\s*$' | while read -r p state; do inst "$p" "$state"; done
 

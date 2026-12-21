@@ -37,6 +37,12 @@
       "source": "./plugins/pr-guards",
       "description": "Blocks PRs without a filled Tested block (a real check, not only specs) on repos listed in a local file.",
       "category": "productivity"
+    },
+    {
+      "name": "loop-guard",
+      "source": "./plugins/loop-guard",
+      "description": "Doom-loop nudge: tells the agent to step back after too many edits to one file. Never blocks.",
+      "category": "productivity"
     }
   ]
 }
