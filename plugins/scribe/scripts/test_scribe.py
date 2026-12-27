@@ -204,6 +204,53 @@ def test_deleted_note_stays_deleted_and_mark_adopts_a_note(root):
     assert marked.notes() == [mine] and "project: kept" in mine.read_text() and "old body" not in mine.read_text()
 
 
+def test_user_edits_survive(root):
+    second, third = ({**GOOD, "description": name, "body": f"- [[Redis]] {name} for [[Demo]]."} for name in ("second", "third"))
+    chat = Chat(root, [GOOD, second, third], "between")
+    chat.type(10)
+    chat.hook()
+    note, = chat.notes()
+    note.write_text(note.read_text().replace("- Next: load test.", "- Next: my own plan.") + "- My line.\n")
+    for expected in ("second", "third"):
+        chat.type(10)
+        chat.hook()
+        text = note.read_text()
+        assert expected in text and text.count("- Next: my own plan.\n- My line.") == 1, text
+        assert "USER LINES:\n- Next: my own plan.\n- My line.\n" in chat.call(chat.call_count() - 1)["input"]
+    note.write_text(note.read_text().replace("- My line.\n", "").replace('description: "third"', "description: mine"))
+    chat.type(10)
+    chat.hook()
+    text = note.read_text()
+    assert "My line" not in text and "my own plan" in text and "description: mine" in text, text
+
+    crowded = Chat(root, [GOOD, second], "crowded")
+    crowded.type(10)
+    crowded.hook()
+    note, = crowded.notes()
+    note.write_text(note.read_text() + "- " + "mine " * 90 + "\n")
+    before = note.read_text()
+    crowded.type(10)
+    crowded.hook()
+    assert note.read_text() == before and "over word budget" in (crowded.state / "record.log").read_text()
+
+    during = Chat(root, [GOOD, second], "during")
+    during.type(10)
+    during.hook()
+    note, = during.notes()
+    during.type(10)
+    with ThreadPoolExecutor(1) as pool:
+        run = pool.submit(during.hook, FAKE_DELAY="1.5")
+        while during.call_count() < 2:
+            time.sleep(0.05)
+        note.write_text(note.read_text() + "- Typed during the run.\n")
+        before = note.read_text()
+        run.result()
+    assert note.read_text() == before and "changed during the run" in (during.state / "record.log").read_text()
+    during.type(1)
+    during.hook()
+    assert "second" in note.read_text() and "- Typed during the run." in note.read_text(), "the next typed message tries again"
+
+
 def test_stop_hook_is_silent_quick_isolated_and_single(root):
     chat = Chat(root, [GOOD])
     chat.type(10)

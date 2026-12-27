@@ -208,7 +208,7 @@ RECORD_PROMPT = <<~PROMPT
     When the chat does not give the URL, describe the thing in words without its number.
 
   When CURRENT NOTE is given, return the full new note: keep what still matters, merge in the new chat, drop
-  what is out of date, and stay in the word limit.
+  what is out of date, and stay in the word limit. Copy every line of USER LINES into the body exactly as it is.
 PROMPT
 
 def ask_model(input)
@@ -240,14 +240,31 @@ def draft_problems(draft)
   problems
 end
 
-def draft_note(input)
+def filled_lines(text)
+  text.lines.map(&:rstrip).reject(&:empty?)
+end
+
+# The lines of the note that the user added or changed: not in the recorder's last text, or known from an earlier pass.
+def user_lines_of(text, state)
+  recorded = filled_lines(body_of(state["written"].to_s)) - Array(state["user_lines"])
+  filled_lines(body_of(text)) - recorded
+end
+
+# The model can drop a user line, so each missing one goes back in before the budget check.
+def ask_for_draft(input, user_lines)
   draft = ask_model(input)
+  body = draft["body"].to_s.strip
+  draft.merge("body" => [body, *(user_lines - filled_lines(body))].join("\n"))
+end
+
+def draft_note(input, user_lines)
+  draft = ask_for_draft(input, user_lines)
   return draft unless draft["worth_recording"]
 
   problems = draft_problems(draft)
   return draft if problems.empty?
 
-  draft = ask_model("#{input}\n\nREJECTED DRAFT:\n#{JSON.generate(draft)}\n\nFix these problems: #{problems.join('; ')}")
+  draft = ask_for_draft("#{input}\n\nREJECTED DRAFT:\n#{JSON.generate(draft)}\n\nFix these problems: #{problems.join('; ')}", user_lines)
   problems = draft["worth_recording"] ? draft_problems(draft) : []
   return draft if problems.empty?
 
@@ -272,12 +289,16 @@ def add_to_list(file, heading, link, line)
   File.write(path, text)
 end
 
-def write_note(draft, note)
+def write_note(draft, note, last_written)
   now = Time.now
   description = draft["description"].strip.gsub(/\s+/, " ")
   body = draft["body"].strip
   if note
-    frontmatter = File.read(note)[/\A---\n.*?\n---\n/m].to_s.sub(/^description:.*$/) { "description: #{description.to_json}" }
+    frontmatter = File.read(note)[/\A---\n.*?\n---\n/m].to_s
+    # a description that the user changed stays
+    if frontmatter[/^description:.*$/] == last_written.to_s[/^description:.*$/]
+      frontmatter = frontmatter.sub(/^description:.*$/) { "description: #{description.to_json}" }
+    end
   else
     title = draft["title"].gsub(%r{[\\/:*?"<>|#^\[\]]}, " ").squeeze(" ").strip[0, 90]
     note = File.join(VAULT, "Sessions", "#{now.strftime('%Y-%m-%d %H%M')} #{title}.md")
@@ -352,15 +373,22 @@ def record_session(id, chat, count, last_reply)
 
   # the transcript can lag behind the hook by one reply
   chat += [[:assistant, last_reply]] if chat.last.first != :assistant && !last_reply.empty?
+  text = note && File.read(note)
+  user_lines = text ? user_lines_of(text, state) : []
   input = "PROJECTS:\n#{project_names.join("\n")}\n\nLINK TARGETS:\n" \
           "#{Dir[File.join(VAULT, 'References', '*.md')].map { |path| "[[#{File.basename(path, '.md')}]]" }.join(' ')}\n\n" \
-          "#{"CURRENT NOTE:\n#{body_of(File.read(note)).strip}\n\n" if note}CHAT:\n#{digest_of(chat, state['noted'].to_i)}"
-  draft = draft_note(input)
+          "#{"CURRENT NOTE:\n#{body_of(text).strip}\n\n" if note}" \
+          "#{"USER LINES:\n#{user_lines.join("\n")}\n\n" unless user_lines.empty?}CHAT:\n#{digest_of(chat, state['noted'].to_i)}"
+  draft = draft_note(input, user_lines)
   result = { "recorded" => count }
   if draft["worth_recording"]
     File.open(File.join(SDIR, "vault.lock"), File::RDWR | File::CREAT) do |lock|
       lock.flock(File::LOCK_EX)
-      result.merge!("note" => write_note(draft, note), "noted" => count)
+      # the model did not see an edit made while it ran: keep the user's note, the next typed message tries again
+      return record_log("#{id} its note changed during the run, update skipped: #{note}") if note && File.read(note) != text
+
+      note = write_note(draft, note, state["written"])
+      result.merge!("note" => note, "noted" => count, "written" => File.read(note), "user_lines" => user_lines)
     end
   end
   File.write(session_file(id), JSON.generate(read_state(id).merge(result)))
@@ -374,7 +402,7 @@ def cmd_mark(id, note)
   path = File.expand_path(note, VAULT)
   return puts "no such note: #{path}" unless File.exist?(path)
 
-  File.write(session_file(id), JSON.generate(read_state(id).merge("note" => path)))
+  File.write(session_file(id), JSON.generate(read_state(id).merge("note" => path, "written" => File.read(path), "user_lines" => [])))
   puts "the recorder will update #{path}"
 end
 
