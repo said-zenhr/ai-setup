@@ -224,10 +224,10 @@ RECORD_PROMPT = <<~PROMPT
   what is out of date, and stay in the word limit. Copy every line of USER LINES into the body exactly as it is.
 PROMPT
 
-def ask_model(input)
-  command = [ENV["CLAUDE_CODE_EXECPATH"] || "claude", "-p", "--model", RECORD_MODEL, "--safe-mode", "--tools", "",
+def ask_model(input, prompt: RECORD_PROMPT, schema: RECORD_SCHEMA, model: RECORD_MODEL)
+  command = [ENV["CLAUDE_CODE_EXECPATH"] || "claude", "-p", "--model", model, "--safe-mode", "--tools", "",
              "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
-             "--system-prompt", RECORD_PROMPT, "--json-schema", JSON.generate(RECORD_SCHEMA)]
+             "--system-prompt", prompt, "--json-schema", JSON.generate(schema)]
   IO.popen({ "SCRIBE_RECORDER" => "1" }, command, "r+", chdir: SDIR, err: File::NULL, pgroup: true) do |claude|
     Timeout.timeout(RECORD_TIMEOUT) do
       claude.write(input)
@@ -339,21 +339,27 @@ def read_state(id)
   JSON.parse(File.read(session_file(id))) rescue {}
 end
 
-# Stop, PreCompact and SessionEnd hook. The model call takes seconds, so it runs in its own process group with no link to this chat:
-# no output, no wait, and none of the chat's environment.
-def cmd_stop
-  return if ENV["SCRIBE_RECORDER"] || !Dir.exist?(VAULT)
+# Starts a Ruby script with this hook's stdin in its own process group, with no link to this chat: no output, no wait,
+# and none of the chat's environment. Does nothing inside a recorder's own model call.
+def start_detached(script, *arguments)
+  return if ENV["SCRIBE_RECORDER"]
 
   chat_variables = ENV.keys.grep(/\A(?:ORCA_|CLAUDECODE\z|CLAUDE_PID\z|CLAUDE_EFFORT\z|CLAUDE_CODE_(?!OAUTH|USE_|EXECPATH))/)
   reader, writer = IO.pipe
-  Process.spawn(chat_variables.to_h { |name| [name, nil] }, RbConfig.ruby, File.expand_path(__FILE__), "record",
+  Process.spawn(chat_variables.to_h { |name| [name, nil] }, RbConfig.ruby, File.expand_path(script), *arguments,
                 in: reader, out: File::NULL, err: File::NULL, pgroup: true)
   reader.close
   writer.write($stdin.read)
 end
 
-def cmd_record
-  hook = JSON.parse($stdin.read)
+# Stop, PreCompact and SessionEnd hook. The model call takes seconds, so the hook does not wait for it.
+def cmd_stop
+  start_detached(__FILE__, "record") if Dir.exist?(VAULT)
+end
+
+# Yields the session id, the chat, the count of typed messages and the state when this hook event must record, with the
+# session locked. The block returns the state changes to save, or nil.
+def with_due_chat(hook)
   id, transcript = hook.values_at("session_id", "transcript_path").map(&:to_s)
   return unless id.match?(/\A[\w-]+\z/) && File.exist?(transcript)
 
@@ -371,11 +377,17 @@ def cmd_record
     return unless lock.flock(last_chance ? File::LOCK_EX : File::LOCK_EX | File::LOCK_NB)
 
     state = read_state(id)
-    record_session(id, chat, count, state, hook["last_assistant_message"].to_s) if record_due?(count, state, last_chance)
+    changes = yield(id, chat, count, state) if record_due?(count, state, last_chance)
+    save_state(id, changes) if changes
   end
 rescue StandardError => error
   FileUtils.mkdir_p(SDIR)
   record_log("#{id} #{error.class}: #{error.message}")
+end
+
+def cmd_record
+  hook = JSON.parse($stdin.read)
+  with_due_chat(hook) { |id, chat, count, state| record_session(id, chat, count, state, hook["last_assistant_message"].to_s) }
 end
 
 def record_due?(count, state, last_chance)
@@ -400,9 +412,9 @@ def record_session(id, chat, count, state, last_reply)
     changes["noted"] = done if changes["note"] || index < parts.size - 1
     save_state(id, changes)
   end
-  save_state(id, "recorded" => count)
   cut = "; #{shortened} long messages shortened" if shortened.positive?
   record_log("#{id} message #{count}: #{read_state(id)['note'] || 'nothing written'}#{cut}")
+  { "recorded" => count }
 end
 
 # Returns the state changes, or nil when the note must stay as it is.
@@ -527,22 +539,26 @@ def cmd_context
 end
 
 require "date"
-cmd, *args = ARGV
-begin
-  case cmd
-  when "gate"    then cmd_gate
-  when "stop"    then cmd_stop
-  when "record"  then cmd_record
-  when "mark"    then cmd_mark(args[0].to_s, args[1].to_s)
-  when "todo"
-    case args[0]
-    when "add"  then cmd_todo_add(args[1].to_s, args[2])
-    when "done" then cmd_todo_done(args[1].to_s)
-    when "due"  then cmd_todo_due
+
+# another script can `require` this file for the recorder functions
+if $PROGRAM_NAME == __FILE__
+  cmd, *args = ARGV
+  begin
+    case cmd
+    when "gate"    then cmd_gate
+    when "stop"    then cmd_stop
+    when "record"  then cmd_record
+    when "mark"    then cmd_mark(args[0].to_s, args[1].to_s)
+    when "todo"
+      case args[0]
+      when "add"  then cmd_todo_add(args[1].to_s, args[2])
+      when "done" then cmd_todo_done(args[1].to_s)
+      when "due"  then cmd_todo_due
+      end
+    when "budgets" then puts BUDGETS.map { |k, v| "#{k}: #{v} words" }
+    when "context" then cmd_context
     end
-  when "budgets" then puts BUDGETS.map { |k, v| "#{k}: #{v} words" }
-  when "context" then cmd_context
+  rescue Errno::EPIPE
   end
-rescue Errno::EPIPE
+  exit 0 # hooks must never break the session
 end
-exit 0 # hooks must never break the session
