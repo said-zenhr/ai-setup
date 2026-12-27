@@ -3,8 +3,9 @@
 #
 # Subcommands:
 #   gate     PreToolUse hook (Write/Edit into vault): word budgets + evergreen link rule
-#   stop     Stop hook: start `record` in the background and return at once, with no output
-#   record   write or update this session's note after every 10 messages the user typed (hook JSON on stdin)
+#   stop     Stop, PreCompact and SessionEnd hook: start `record` in the background and return at once, with no output
+#   record   write or update this session's note after every 10 messages the user typed, and before a compaction or
+#            the end of the chat when 2 or more are not recorded yet (hook JSON on stdin)
 #   mark <session id> <note path>   name the note the recorder must update for this session
 #   todo add "text [due:YYYY-MM-DD]" "[[source]]"   append to vault TODOS.md
 #   todo done "substring"                            check off in TODOS.md
@@ -98,6 +99,8 @@ def session_file(id)
 end
 
 RECORD_EVERY = 10
+RECORD_LEFTOVER = 2
+LAST_CHANCE_EVENTS = %w[PreCompact SessionEnd].freeze
 RECORD_MODEL = LOCAL.fetch("record_model", "haiku")
 RECORD_TIMEOUT = Integer(ENV.fetch("SCRIBE_RECORD_TIMEOUT", "180"))
 DIGEST_CHARS = 60_000
@@ -165,18 +168,28 @@ def read_chat(transcript)
   chat
 end
 
-# Everything after the first `skip` typed messages, without the replies to automations and agent mail.
-def digest_of(chat, skip)
-  typed = 0
+# Everything after the first `skip` typed messages, without the replies to automations and agent mail, as parts of at
+# most DIGEST_CHARS characters. A part is a list of turns: one typed message and its reply. Also returns how many
+# messages were shortened.
+def digest_parts(chat, skip)
+  typed = shortened = 0
   speaker = nil
-  lines = chat.filter_map do |role, text|
+  turns = []
+  chat.each do |role, text|
     speaker = role unless role == :assistant
     typed += 1 if role == :typed
     next if typed <= skip || speaker != :typed
 
-    role == :typed ? "USER: #{last_characters(text.gsub(ORCA_BLOCK, '').strip, 2000)}" : "ASSISTANT: #{text[0, 1500]}"
+    text = text.gsub(ORCA_BLOCK, "").strip if role == :typed
+    kept = role == :typed ? last_characters(text, 2000) : text[0, 1500]
+    shortened += 1 if kept.length < text.length
+    role == :typed ? turns << "USER: #{kept}" : turns.last << "\n\nASSISTANT: #{kept}"
   end
-  last_characters(lines.join("\n\n"), DIGEST_CHARS)
+  parts = turns.each_with_object([[]]) do |turn, list|
+    list << [] if list.last.sum(&:length) + turn.length > DIGEST_CHARS && !list.last.empty?
+    list.last << turn
+  end
+  [parts, shortened]
 end
 
 def project_names
@@ -326,7 +339,7 @@ def read_state(id)
   JSON.parse(File.read(session_file(id))) rescue {}
 end
 
-# Stop hook. The model call takes seconds, so it runs in its own process group with no link to this chat:
+# Stop, PreCompact and SessionEnd hook. The model call takes seconds, so it runs in its own process group with no link to this chat:
 # no output, no wait, and none of the chat's environment.
 def cmd_stop
   return if ENV["SCRIBE_RECORDER"] || !Dir.exist?(VAULT)
@@ -344,34 +357,60 @@ def cmd_record
   id, transcript = hook.values_at("session_id", "transcript_path").map(&:to_s)
   return unless id.match?(/\A[\w-]+\z/) && File.exist?(transcript)
 
-  chat = read_chat(transcript)
-  # the last prompt must be typed, so a run that no person started never records
-  return unless chat && chat.reverse_each.find { |role, _| role != :assistant }&.first == :typed
+  chat = read_chat(transcript) or return
+  last_chance = LAST_CHANCE_EVENTS.include?(hook["hook_event_name"])
+  # after a reply the last prompt must be typed, so a run that no person started never records
+  return unless last_chance || chat.reverse_each.find { |role, _| role != :assistant }&.first == :typed
 
   count = chat.count { |role, _| role == :typed }
-  return if count < RECORD_EVERY
+  return unless record_due?(count, read_state(id), last_chance)
 
   FileUtils.mkdir_p(SDIR)
   File.open(File.join(SDIR, "#{id}.lock"), File::RDWR | File::CREAT) do |lock|
-    return unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+    # after a reply the next one tries again; before a compaction or the end, wait for the run in progress
+    return unless lock.flock(last_chance ? File::LOCK_EX : File::LOCK_EX | File::LOCK_NB)
 
-    record_session(id, chat, count, hook["last_assistant_message"].to_s)
+    state = read_state(id)
+    record_session(id, chat, count, state, hook["last_assistant_message"].to_s) if record_due?(count, state, last_chance)
   end
 rescue StandardError => error
   FileUtils.mkdir_p(SDIR)
   record_log("#{id} #{error.class}: #{error.message}")
 end
 
-def record_session(id, chat, count, last_reply)
-  state = read_state(id)
-  return if count / RECORD_EVERY <= state["recorded"].to_i / RECORD_EVERY
+def record_due?(count, state, last_chance)
+  recorded = state["recorded"].to_i
+  last_chance ? count - recorded >= RECORD_LEFTOVER : count / RECORD_EVERY > recorded / RECORD_EVERY
+end
 
-  note = state["note"]
-  # a note the user deleted or renamed stays that way
-  return record_log("#{id} its note is gone, nothing written: #{note}") if note && !File.exist?(note)
+def save_state(id, changes)
+  File.write(session_file(id), JSON.generate(read_state(id).merge(changes)))
+end
 
+def record_session(id, chat, count, state, last_reply)
   # the transcript can lag behind the hook by one reply
   chat += [[:assistant, last_reply]] if chat.last.first != :assistant && !last_reply.empty?
+  done = state["noted"].to_i
+  parts, shortened = digest_parts(chat, done)
+  record_log("#{id} long chat: recorded in #{parts.size} parts") if parts.size > 1
+  parts.each_with_index do |turns, index|
+    done += turns.size
+    changes = record_part(id, turns.join("\n\n"), read_state(id)) or return
+    # a part with nothing worth a note is sent again with the next messages, but a full part is not
+    changes["noted"] = done if changes["note"] || index < parts.size - 1
+    save_state(id, changes)
+  end
+  save_state(id, "recorded" => count)
+  cut = "; #{shortened} long messages shortened" if shortened.positive?
+  record_log("#{id} message #{count}: #{read_state(id)['note'] || 'nothing written'}#{cut}")
+end
+
+# Returns the state changes, or nil when the note must stay as it is.
+def record_part(id, digest, state)
+  note = state["note"]
+  # a note the user deleted or renamed stays that way
+  return record_log("#{id} its note is gone, nothing written: #{note}") && nil if note && !File.exist?(note)
+
   text = note && File.read(note)
   user_lines = text ? user_lines_of(text, state) : []
   # the state holds the recorder's own last description, so one that the user changed stays in every later pass
@@ -379,23 +418,20 @@ def record_session(id, chat, count, last_reply)
   input = "PROJECTS:\n#{project_names.join("\n")}\n\nLINK TARGETS:\n" \
           "#{Dir[File.join(VAULT, 'References', '*.md')].map { |path| "[[#{File.basename(path, '.md')}]]" }.join(' ')}\n\n" \
           "#{"CURRENT NOTE:\n#{body_of(text).strip}\n\n" if note}" \
-          "#{"USER LINES:\n#{user_lines.join("\n")}\n\n" unless user_lines.empty?}CHAT:\n#{digest_of(chat, state['noted'].to_i)}"
+          "#{"USER LINES:\n#{user_lines.join("\n")}\n\n" unless user_lines.empty?}CHAT:\n#{digest}"
   draft = draft_note(input, user_lines)
-  result = { "recorded" => count }
-  if draft["worth_recording"]
-    File.open(File.join(SDIR, "vault.lock"), File::RDWR | File::CREAT) do |lock|
-      lock.flock(File::LOCK_EX)
-      # the model did not see an edit made while it ran: keep the user's note, the next typed message tries again
-      return record_log("#{id} its note changed during the run, update skipped: #{note}") if note && File.read(note) != text
+  return {} unless draft["worth_recording"]
 
-      note = write_note(draft, note, keep_description)
-      written = File.read(note)
-      result.merge!("note" => note, "noted" => count, "written" => written, "user_lines" => user_lines,
-                    "description" => keep_description ? state["description"] : written[DESCRIPTION_LINE])
-    end
+  File.open(File.join(SDIR, "vault.lock"), File::RDWR | File::CREAT) do |lock|
+    lock.flock(File::LOCK_EX)
+    # the model did not see an edit made while it ran: keep the user's note, the next typed message tries again
+    return record_log("#{id} its note changed during the run, update skipped: #{note}") && nil if note && File.read(note) != text
+
+    note = write_note(draft, note, keep_description)
+    written = File.read(note)
+    { "note" => note, "written" => written, "user_lines" => user_lines,
+      "description" => keep_description ? state["description"] : written[DESCRIPTION_LINE] }
   end
-  File.write(session_file(id), JSON.generate(read_state(id).merge(result)))
-  record_log("#{id} message #{count}: #{result['note'] || 'nothing written'}")
 end
 
 def cmd_mark(id, note)

@@ -39,7 +39,7 @@ bro, code-mentor, concise-output, daily-paper, describe-pr, engineer-agent-build
 
 ## Own plugins
 
-- scribe 1.7.0 — hooks: PreToolUse (Edit|Write) gate, Stop automatic session note, SessionStart project index. Skills: scribe, scribe-backfill. Commands: scribe, scribe-backfill, scribe-due.
+- scribe 1.8.0 — hooks: PreToolUse (Edit|Write) gate, Stop, PreCompact and SessionEnd automatic session note, SessionStart project index. Skills: scribe, scribe-backfill. Commands: scribe, scribe-backfill, scribe-due.
 - training-wheels 1.1.1 — hooks: SessionStart inject, UserPromptSubmit scan, PreToolUse gate. Skill: training-wheels. Commands: tw-gaps, tw-level, tw-stats.
 
 ## Third-party
