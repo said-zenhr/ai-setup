@@ -1,6 +1,6 @@
 ---
 name: scribe
-description: Record decisions, meetings, insights, and todos into the user's Obsidian vault (kepano-style + OKF). Use whenever the user dictates something to document ("I had a meeting...", "note this", "remind me", "todo"), asks what's due, or at end of a substantive session.
+description: Record decisions, meetings, insights, and todos into the user's Obsidian vault (kepano-style + OKF). Use whenever the user dictates something to document ("I had a meeting...", "note this", "remind me", "todo"), asks what's due, or asks to record the session.
 ---
 
 # Scribe
@@ -81,9 +81,18 @@ User says "I met my manager about X, we decided Y, I need to research Z":
 - User says done: `scribe.rb todo done "<substring>"` — then also check the
   mirrored `- [ ]` in the source note it names. Keep the two in sync.
 
-## End of session (the safety net)
+## Automatic session note
 
-The Stop hook blocks once after 5+ unscribed turns. When it fires: write the
-session note (or decide honestly nothing is worth keeping), then run
-`scribe.rb mark <session_id>`. After any session where you already scribed,
-run mark proactively so the nag never fires.
+The plugin records a chat by itself after every 10 messages the user typed, and
+later passes update the same note. It runs in the background: never ask the user
+whether to record, and never announce it.
+
+- Only typed messages count. Agent mail, automation runs, notifications, slash
+  commands and worker sessions do not.
+- The same budget and link rules apply. A chat with nothing worth keeping gets no note.
+- When you write the session note yourself (the user asked, or `/scribe`), run
+  `scribe.rb mark <session_id> "<note path>"` so the recorder updates that note
+  and does not make a second one.
+- It writes only the session note and its lines in `index.md` and `log.md`. Project
+  anchors, todos and evergreen notes stay your job.
+- Results and failures: `~/.claude/scribe/record.log`.
