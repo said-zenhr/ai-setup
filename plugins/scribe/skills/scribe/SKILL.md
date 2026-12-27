@@ -85,8 +85,10 @@ User says "I met my manager about X, we decided Y, I need to research Z":
 
 The plugin records a chat by itself after every 10 messages the user typed, and
 later passes update the same note. It also records before a compaction and at the
-end of the chat, when 2 or more typed messages are not recorded yet. It runs in the background: never ask the user
-whether to record, and never announce it.
+end of the chat, when 2 or more typed messages are not recorded yet. A reply that
+comes after a compaction in the middle of a turn goes to the same note in a later
+pass. It runs in the background: never ask the user whether to record, and never
+announce it.
 
 - Only typed messages count. Agent mail, automation runs, notifications, slash
   commands and worker sessions do not.

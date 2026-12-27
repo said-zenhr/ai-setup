@@ -5,7 +5,8 @@
 #   gate     PreToolUse hook (Write/Edit into vault): word budgets + evergreen link rule
 #   stop     Stop, PreCompact and SessionEnd hook: start `record` in the background and return at once, with no output
 #   record   write or update this session's note after every 10 messages the user typed, and before a compaction or
-#            the end of the chat when 2 or more are not recorded yet (hook JSON on stdin)
+#            the end of the chat when 2 or more are not recorded yet, or when the last recorded turn got more text
+#            (hook JSON on stdin)
 #   mark <session id> <note path>   name the note the recorder must update for this session
 #   todo add "text [due:YYYY-MM-DD]" "[[source]]"   append to vault TODOS.md
 #   todo done "substring"                            check off in TODOS.md
@@ -13,6 +14,7 @@
 #   budgets  print word budgets
 #   context  SessionStart hook: project index from project-note frontmatter
 
+require "digest"
 require "fileutils"
 require "json"
 require "rbconfig"
@@ -358,18 +360,22 @@ def cmd_stop
 end
 
 # Yields the session id, the chat, the count of typed messages and the state when this hook event must record, with the
-# session locked. The block returns the state changes to save, or nil.
+# session locked. The block returns the state changes to save, or nil. When the last recorded turn got more text after
+# its pass, the yielded state counts that turn as not recorded, so the block sends it again with its final reply.
 def with_due_chat(hook)
   id, transcript = hook.values_at("session_id", "transcript_path").map(&:to_s)
   return unless id.match?(/\A[\w-]+\z/) && File.exist?(transcript)
 
   chat = read_chat(transcript) or return
+  # the transcript can lag behind the hook by one reply
+  last_reply = hook["last_assistant_message"].to_s.strip
+  chat << [:assistant, last_reply] unless last_reply.empty? || chat.empty? || chat.last.first == :assistant
   last_chance = LAST_CHANCE_EVENTS.include?(hook["hook_event_name"])
   # after a reply the last prompt must be typed, so a run that no person started never records
   return unless last_chance || chat.reverse_each.find { |role, _| role != :assistant }&.first == :typed
 
   count = chat.count { |role, _| role == :typed }
-  return unless record_due?(count, read_state(id), last_chance)
+  return unless record_due?(chat, count, read_state(id), last_chance)
 
   FileUtils.mkdir_p(SDIR)
   File.open(File.join(SDIR, "#{id}.lock"), File::RDWR | File::CREAT) do |lock|
@@ -377,8 +383,11 @@ def with_due_chat(hook)
     return unless lock.flock(last_chance ? File::LOCK_EX : File::LOCK_EX | File::LOCK_NB)
 
     state = read_state(id)
-    changes = yield(id, chat, count, state) if record_due?(count, state, last_chance)
-    save_state(id, changes) if changes
+    next unless record_due?(chat, count, state, last_chance)
+
+    changes = yield(id, chat, count, reopen_changed_turn(chat, state)) or next
+    # a compaction can come in the middle of a turn, so its last turn can still get text
+    save_state(id, changes.merge("last_turn" => turn_fingerprint(chat, count), "unfinished" => hook["hook_event_name"] == "PreCompact"))
   end
 rescue StandardError => error
   FileUtils.mkdir_p(SDIR)
@@ -387,30 +396,48 @@ end
 
 def cmd_record
   hook = JSON.parse($stdin.read)
-  with_due_chat(hook) { |id, chat, count, state| record_session(id, chat, count, state, hook["last_assistant_message"].to_s) }
+  with_due_chat(hook) { |id, chat, count, state| record_session(id, chat, count, state) }
 end
 
-def record_due?(count, state, last_chance)
+def record_due?(chat, count, state, last_chance)
   recorded = state["recorded"].to_i
-  last_chance ? count - recorded >= RECORD_LEFTOVER : count / RECORD_EVERY > recorded / RECORD_EVERY
+  return true if last_chance ? count - recorded >= RECORD_LEFTOVER : count / RECORD_EVERY > recorded / RECORD_EVERY
+
+  (last_chance || state["unfinished"]) && last_turn_changed?(chat, state)
+end
+
+# Identifies what the recorder sends for one turn: the typed message and its reply up to now.
+def turn_fingerprint(chat, number)
+  parts, = digest_parts(chat, number - 1)
+  Digest::SHA256.hexdigest(parts.first.first.to_s)
+end
+
+def last_turn_changed?(chat, state)
+  !state["last_turn"].nil? && turn_fingerprint(chat, state["recorded"]) != state["last_turn"]
+end
+
+def reopen_changed_turn(chat, state)
+  return state unless last_turn_changed?(chat, state)
+
+  recorded = state["recorded"]
+  # `noted` is lower when the turn is not in the note yet, and higher after a long chat that failed in a later part
+  noted = state["noted"] == recorded ? recorded - 1 : state["noted"]
+  state.merge("recorded" => recorded - 1, "noted" => noted)
 end
 
 def save_state(id, changes)
   File.write(session_file(id), JSON.generate(read_state(id).merge(changes)))
 end
 
-def record_session(id, chat, count, state, last_reply)
-  # the transcript can lag behind the hook by one reply
-  chat += [[:assistant, last_reply]] if chat.last.first != :assistant && !last_reply.empty?
+def record_session(id, chat, count, state)
   done = state["noted"].to_i
   parts, shortened = digest_parts(chat, done)
   record_log("#{id} long chat: recorded in #{parts.size} parts") if parts.size > 1
   parts.each_with_index do |turns, index|
-    done += turns.size
     changes = record_part(id, turns.join("\n\n"), read_state(id)) or return
     # a part with nothing worth a note is sent again with the next messages, but a full part is not
-    changes["noted"] = done if changes["note"] || index < parts.size - 1
-    save_state(id, changes)
+    done += turns.size if changes["note"] || index < parts.size - 1
+    save_state(id, changes.merge("noted" => done))
   end
   cut = "; #{shortened} long messages shortened" if shortened.positive?
   record_log("#{id} message #{count}: #{read_state(id)['note'] || 'nothing written'}#{cut}")

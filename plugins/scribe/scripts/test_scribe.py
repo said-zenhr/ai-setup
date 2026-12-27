@@ -47,9 +47,19 @@ print(json.dumps({{"is_error": answer is None, "result": "limit", "structured_ou
         self.rows.append({"type": "user", "entrypoint": entrypoint, "message": {"role": "user", "content": content}, **fields})
         self.rows.append({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reply."}]}})
 
+    def reply(self, text):
+        self.rows.append({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}})
+
     def type(self, count, prefix=""):
         for number in range(count):
             self.say(f"{prefix}typed message {number}")
+
+    def record_on(self, event):
+        self.event = event
+        self.hook()
+
+    def chat_text(self, number):
+        return self.call(number)["input"].split("CHAT:\n")[1]
 
     def hook(self, command="record", **environment):
         transcript = self.root / "transcript.jsonl"
@@ -287,6 +297,62 @@ def test_facts_from_before_a_compaction_stay(root):
     chat.hook()
     second = chat.call(1)["input"]
     assert len(chat.notes()) == 1 and "Moved the cache" in second and second.count("USER: late") == 2 and "USER: early" not in second, second
+
+
+def test_reply_after_a_compaction_in_the_middle_of_a_turn(root):
+    for event in ("Stop", "PreCompact", "SessionEnd"):
+        for name, first in (("noted", GOOD), ("nothing-yet", {"worth_recording": False})):
+            chat = Chat(root, [first, {**GOOD, "description": "Second pass."}], f"{event}-{name}")
+            chat.type(7)
+            chat.say("why is it slow")
+            chat.reply("I look at the logs.")
+            chat.record_on("PreCompact")
+            chat.reply("CAUSE: the pool size was 5.")
+            chat.record_on(event)
+            assert chat.call_count() == 2 and len(chat.notes()) == 1, (event, name, chat.call_count())
+            rest = chat.chat_text(1)
+            assert "USER: why is it slow\n\nASSISTANT: CAUSE" in rest and rest.count("USER:") == (1 if name == "noted" else 8), rest
+            for later in ("Stop", "PreCompact", "SessionEnd"):
+                chat.record_on(later)
+            assert chat.call_count() == 2, "a finished turn is not sent twice"
+            chat.type(2, prefix="late ")
+            chat.record_on("Stop")
+            assert len(chat.notes()) == 1 and chat.chat_text(2).count("USER:") == 2 and "CAUSE" not in chat.chat_text(2)
+
+
+def test_reply_after_a_compaction_goes_with_the_next_messages(root):
+    chat = Chat(root, [GOOD, {"worth_recording": False}, GOOD])
+    chat.type(8)
+    chat.record_on("PreCompact")
+    chat.reply("CAUSE: the pool size was 5.")
+    chat.type(2, prefix="late ")
+    chat.record_on("Stop")
+    assert chat.call_count() == 2 and "CAUSE" in chat.chat_text(1) and chat.chat_text(1).count("USER:") == 3
+    chat.type(2, prefix="last ")
+    chat.record_on("SessionEnd")
+    text = chat.chat_text(2)
+    assert "CAUSE" in text and text.count("USER:") == 5 and len(chat.notes()) == 1, "a rest that wrote nothing is sent again"
+
+
+def test_failed_run_keeps_the_rest_of_a_turn(root):
+    chat = Chat(root, [GOOD, None, GOOD])
+    chat.type(3)
+    chat.record_on("PreCompact")
+    chat.reply("CAUSE: the pool size was 5.")
+    chat.record_on("Stop")
+    chat.record_on("SessionEnd")
+    assert chat.call_count() == 3 and "CAUSE" in chat.chat_text(2) and chat.chat_text(2).count("USER:") == 1
+
+
+def test_text_after_a_normal_reply_waits_for_the_end(root):
+    chat = Chat(root, [GOOD])
+    chat.type(10)
+    chat.record_on("Stop")
+    chat.reply("CAUSE: the pool size was 5.")
+    chat.record_on("Stop")
+    assert chat.call_count() == 1, "a reply that a stop hook sends back must not start a run each time"
+    chat.record_on("SessionEnd")
+    assert chat.call_count() == 2 and "CAUSE" in chat.chat_text(1) and chat.chat_text(1).count("USER:") == 1
 
 
 def test_compaction_and_exit_ignore_chats_nobody_typed_in(root):
