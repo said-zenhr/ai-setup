@@ -289,16 +289,15 @@ def add_to_list(file, heading, link, line)
   File.write(path, text)
 end
 
-def write_note(draft, note, last_written)
+DESCRIPTION_LINE = /^description:.*$/
+
+def write_note(draft, note, keep_description)
   now = Time.now
   description = draft["description"].strip.gsub(/\s+/, " ")
   body = draft["body"].strip
   if note
     frontmatter = File.read(note)[/\A---\n.*?\n---\n/m].to_s
-    # a description that the user changed stays
-    if frontmatter[/^description:.*$/] == last_written.to_s[/^description:.*$/]
-      frontmatter = frontmatter.sub(/^description:.*$/) { "description: #{description.to_json}" }
-    end
+    frontmatter = frontmatter.sub(DESCRIPTION_LINE) { "description: #{description.to_json}" } unless keep_description
   else
     title = draft["title"].gsub(%r{[\\/:*?"<>|#^\[\]]}, " ").squeeze(" ").strip[0, 90]
     note = File.join(VAULT, "Sessions", "#{now.strftime('%Y-%m-%d %H%M')} #{title}.md")
@@ -375,6 +374,8 @@ def record_session(id, chat, count, last_reply)
   chat += [[:assistant, last_reply]] if chat.last.first != :assistant && !last_reply.empty?
   text = note && File.read(note)
   user_lines = text ? user_lines_of(text, state) : []
+  # the state holds the recorder's own last description, so one that the user changed stays in every later pass
+  keep_description = text && text[DESCRIPTION_LINE] != state["description"]
   input = "PROJECTS:\n#{project_names.join("\n")}\n\nLINK TARGETS:\n" \
           "#{Dir[File.join(VAULT, 'References', '*.md')].map { |path| "[[#{File.basename(path, '.md')}]]" }.join(' ')}\n\n" \
           "#{"CURRENT NOTE:\n#{body_of(text).strip}\n\n" if note}" \
@@ -387,8 +388,10 @@ def record_session(id, chat, count, last_reply)
       # the model did not see an edit made while it ran: keep the user's note, the next typed message tries again
       return record_log("#{id} its note changed during the run, update skipped: #{note}") if note && File.read(note) != text
 
-      note = write_note(draft, note, state["written"])
-      result.merge!("note" => note, "noted" => count, "written" => File.read(note), "user_lines" => user_lines)
+      note = write_note(draft, note, keep_description)
+      written = File.read(note)
+      result.merge!("note" => note, "noted" => count, "written" => written, "user_lines" => user_lines,
+                    "description" => keep_description ? state["description"] : written[DESCRIPTION_LINE])
     end
   end
   File.write(session_file(id), JSON.generate(read_state(id).merge(result)))
@@ -402,7 +405,9 @@ def cmd_mark(id, note)
   path = File.expand_path(note, VAULT)
   return puts "no such note: #{path}" unless File.exist?(path)
 
-  File.write(session_file(id), JSON.generate(read_state(id).merge("note" => path, "written" => File.read(path), "user_lines" => [])))
+  text = File.read(path)
+  File.write(session_file(id), JSON.generate(read_state(id).merge("note" => path, "written" => text, "user_lines" => [],
+                                                                  "description" => text[DESCRIPTION_LINE])))
   puts "the recorder will update #{path}"
 end
 

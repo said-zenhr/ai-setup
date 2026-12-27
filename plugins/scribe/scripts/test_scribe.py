@@ -218,10 +218,12 @@ def test_user_edits_survive(root):
         assert expected in text and text.count("- Next: my own plan.\n- My line.") == 1, text
         assert "USER LINES:\n- Next: my own plan.\n- My line.\n" in chat.call(chat.call_count() - 1)["input"]
     note.write_text(note.read_text().replace("- My line.\n", "").replace('description: "third"', "description: mine"))
-    chat.type(10)
-    chat.hook()
-    text = note.read_text()
-    assert "My line" not in text and "my own plan" in text and "description: mine" in text, text
+    for _ in range(3):
+        chat.type(10)
+        chat.hook()
+        text = note.read_text()
+        assert "My line" not in text and "my own plan" in text and "description: mine" in text, text
+    assert chat.call_count() == 6
 
     crowded = Chat(root, [GOOD, second], "crowded")
     crowded.type(10)
