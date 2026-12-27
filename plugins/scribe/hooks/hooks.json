@@ -19,8 +19,7 @@
           {
             "type": "command",
             "command": "ruby \"${CLAUDE_PLUGIN_ROOT}/scripts/scribe.rb\" stop; exit 0",
-            "timeout": 5,
-            "statusMessage": "Scribe session check..."
+            "timeout": 5
           }
         ]
       }
