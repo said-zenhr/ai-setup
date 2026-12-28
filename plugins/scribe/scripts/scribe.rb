@@ -69,8 +69,9 @@ end
 # of the word budget, so a full note never loses them.
 UNCOUNTED_LINE = /\A(?:- Rejected: |Superseded by \[\[)/
 
-def project_note?(content)
-  content[/\A---\n.*?\n---/m].to_s.match?(/^type: project$/)
+# A session, evergreen or other kind of note keeps its word budget, also when its frontmatter says `type: project`.
+def project_note?(path, content)
+  kind_of(path, content) == "default" && content[/\A---\n.*?\n---/m].to_s.match?(/^type: project$/)
 end
 
 # `saved` is the whole note after an Edit, when `content` is only the new part.
@@ -82,7 +83,7 @@ def note_problems(path, content, saved = nil)
   budget = BUDGETS[kind]
   problems = []
   # a project note has its own limit: the lines of its anchor, see `check`
-  over_budget = words > budget && !project_note?(saved || content)
+  over_budget = words > budget && !project_note?(path, saved || content)
   problems << "over word budget: #{words}/#{budget} words for a #{kind} note — distill, don't transcribe" if over_budget
   if %w[evergreen session meeting].include?(kind) && [content, saved.to_s].all? { |text| text.scan(/\[\[[^\]]+\]\]/).size < 2 }
     problems << "fewer than 2 [[wikilinks]] — no orphan notes; link people/projects/concepts (unresolved links are fine)"
@@ -97,7 +98,7 @@ end
 def note_after_edit(path, edit)
   return unless edit["new_string"] && File.exist?(path)
 
-  File.read(path).sub(edit["old_string"].to_s) { edit["new_string"] }
+  File.read(path).scrub.sub(edit["old_string"].to_s) { edit["new_string"] }
 end
 
 def cmd_gate
@@ -193,7 +194,8 @@ def cmd_check
   puts JSON.generate("hookSpecificOutput" => {
     "hookEventName" => "PostToolUse",
     "additionalContext" => "Scribe check, for you and not for the user. If you wrote this, correct it now from the chat or the source. " \
-                           "Never invent an option or a reason: `none considered` and `not recorded` are good answers.\n" \
+                           "Never invent an option or a reason: `none considered` and `not recorded` are good answers. " \
+                           "For an option that the user refused without a reason, write `option — reason not given`.\n" \
                            "#{problems.map { |problem| "- #{problem}" }.join("\n")}"
   })
 end

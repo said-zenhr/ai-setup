@@ -552,6 +552,9 @@ class Vault:
         assert (result.stderr, result.returncode) == ("", 0), result
         return result.stdout
 
+    def gate(self, path, **tool_input):
+        return "deny" in self.run("gate", text=json.dumps({"tool_input": {"file_path": str(path), **tool_input}}))
+
     def check(self, session="one", **tool_input):
         tool_input = tool_input or {"command": "sed -i s/a/b/ somewhere"}
         output = self.run("check", text=json.dumps({"session_id": session, "hook_event_name": "PostToolUse", "tool_input": tool_input}))
@@ -606,6 +609,12 @@ def test_check_is_quiet_when_it_must_be(root):
         subprocess.run(["ruby", str(SCRIPT), "check"], input=broken, capture_output=True, text=True, timeout=20, env={**os.environ, "SCRIBE_VAULT": str(vault.path)})
 
 
+def test_check_names_the_answer_for_a_refusal_without_a_reason(root):
+    vault = Vault(root)
+    vault.write("| A [[2026-01-02 x]] | b |  |\n")
+    assert "refused without a reason, write `option — reason not given`" in vault.check()
+
+
 def test_check_reports_a_long_anchor(root):
     vault = Vault(root)
     vault.write(GOOD_ROW * 45)
@@ -633,18 +642,35 @@ def test_gate_lets_the_new_format_in(root):
     orphan.write_text("- no links here\n")
     long_rows = GOOD_ROW * 30
 
-    def gate(path, **tool_input):
-        return "deny" in vault.run("gate", text=json.dumps({"tool_input": {"file_path": str(path), **tool_input}}))
-
     superseded = "Superseded by [[2026-02-02 New]] (2026-02-02): the load grew.\n"
-    assert not gate(old, old_string="- [[Redis]]", new_string=superseded + "- [[Redis]]")
-    assert gate(orphan, old_string="- no links", new_string=superseded + "- no links"), "one link in the whole note is still too few"
-    assert not gate(vault.note, content=f"---\ntype: project\n---\n## Anchor\n\n{HEADER}{long_rows}")
-    assert not gate(vault.note, old_string=OLD_ROW, new_string=long_rows)
-    assert gate(vault.path / "References/Plain.md", content="word " * 130), "other notes keep the limit"
+    assert not vault.gate(old, old_string="- [[Redis]]", new_string=superseded + "- [[Redis]]")
+    assert vault.gate(orphan, old_string="- no links", new_string=superseded + "- no links"), "one link in the whole note is still too few"
+    assert not vault.gate(vault.note, content=f"---\ntype: project\n---\n## Anchor\n\n{HEADER}{long_rows}")
+    assert not vault.gate(vault.note, old_string=OLD_ROW, new_string=long_rows)
+    assert vault.gate(vault.path / "References/Plain.md", content="word " * 130), "other notes keep the limit"
     body = "- [[Redis]] for [[Demo]] " + "word " * 74
-    assert not gate(old, content=body + "\n- Rejected: Memcached — no persistence and a long reason in many words\n")
-    assert gate(old, content=body + "\n- Another line that makes this note too long for its budget\n")
+    assert not vault.gate(old, content=body + "\n- Rejected: Memcached — no persistence and a long reason in many words\n")
+    assert vault.gate(old, content=body + "\n- Another line that makes this note too long for its budget\n")
+
+
+def test_gate_keeps_the_limit_of_other_kinds_with_the_project_type(root):
+    vault = Vault(root)
+    project, words = "---\ntype: project\n---\n", "[[Redis]] [[Demo]] " + "word " * 300
+    evergreen = project.replace("type: project", "type: project\ntags:\n  - 0🌲")
+    session, insight = vault.path / "Sessions/2026-01-01 0900 A.md", vault.path / "Notes/B.md"
+    for note, start in ((session, project), (insight, evergreen)):
+        note.parent.mkdir()
+        note.write_text(start + "- short [[Redis]] [[Demo]]\n")
+        assert vault.gate(note, content=start + words), note
+        assert vault.gate(note, old_string="- short", new_string=words), note
+    assert not vault.gate(vault.note, content=project + words) and not vault.gate(vault.note, old_string=OLD_ROW, new_string=words)
+
+
+def test_gate_reads_a_note_with_invalid_utf8(root):
+    vault = Vault(root)
+    note = vault.path / "References/Broken.md"
+    note.write_bytes(b"- old \xff text\n")
+    assert vault.gate(note, old_string="- old", new_string="word " * 130)
 
 
 def run(test):
