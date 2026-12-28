@@ -42,11 +42,41 @@ verified: false
 ```
 
 Session log → `Sessions/YYYY-MM-DD HHmm <topic>.md`: what was asked, decided,
-built, next steps. ≤80 words. Update `Sessions/index.md` (one line per note)
+rejected and why, built, next steps. ≤80 words. Write what the user refused in one
+line, `- Rejected: option — why not; option — why not`. This line is not counted. Update `Sessions/index.md` (one line per note)
 and append one line to `Sessions/log.md`.
 
 Evergreen insight → `Notes/<declarative sentence>.md`, tag `0🌲`,
 categories `[[Evergreen]]`, ≥2 links, ≤150 words.
+
+## Decisions and refused options
+
+A decision goes in the table of the project's `## Anchor`:
+`| decision [[YYYY-MM-DD note]] | why | rejected |`
+
+Example: `| Cache in Redis [[2026-01-02 Cache choice]] | shared by all servers | Memcached — no persistence (reopen if we drop persistence) |`
+
+- Rejected: `option — why not`, separated by `;`. Use the plain name that a person
+  would ask for.
+- The user refused an option and gave no reason: ask once, in one short question.
+  No answer: write `option — reason not given`. Never guess a reason.
+- Add `(reopen if …)` only when the user or a source named the condition.
+- Name the person in the row only when it was not the vault owner.
+- Write only options that the chat or a source mentions. If there were none, write
+  `none considered`. If you do not know, write `not recorded`. Both are good answers.
+- Reversal: change the row in place. Put the old choice in Rejected with the reason
+  and date. Add a first line to the old note: `Superseded by [[new note]] (date): what
+  changed`. Do not change the rest of it.
+- Anchor over 50 lines: move the rows of finished parts to
+  `References/<Project> decisions.md`, in the same table, and link it from the anchor.
+
+Before you propose something, read the whole decision table of the project. Then
+search with two or three other words, including words for the problem. An old no is
+not final: propose the option again when something changed. Name the old no, its
+reason, and what is different now.
+
+A hook checks each new row after the write and sends you what is missing.
+`scribe.rb check --all` lists every row with a problem.
 
 ## Entities & mentions (people, projects, companies, topics)
 
@@ -96,6 +126,8 @@ announce it.
 - When you write the session note yourself (the user asked, or `/scribe`), run
   `scribe.rb mark <session_id> "<note path>"` so the recorder updates that note
   and does not make a second one.
+- It adds the `- Rejected:` line itself, only for an option that the user refused in
+  their own typed words. Without a typed reason it writes `reason not given`.
 - It writes only the session note and its lines in `index.md` and `log.md`. Project
   anchors, todos and evergreen notes stay your job.
 - Results and failures: `~/.claude/scribe/record.log`.

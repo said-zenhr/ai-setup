@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-check for the automatic recorder in scribe.rb: a fake `claude`, a temporary vault, invented chat text."""
+"""Self-check for the automatic recorder, the gate and the row check in scribe.rb: a fake `claude`, a temporary vault, invented chat text."""
 import json
 import os
 import subprocess
@@ -440,6 +440,237 @@ def test_stop_hook_is_silent_quick_isolated_and_single(root):
     recursive.hook("stop", SCRIBE_RECORDER="1")
     time.sleep(1)
     assert recursive.call_count() == 0, "the recorder must not start itself"
+
+
+REFUSAL = {"option": "Memcached for the cache", "reason": "it has no persistence", "quote": "no, not Memcached"}
+
+
+def rejected_line(note):
+    return [line for line in note.read_text().splitlines() if line.startswith("- Rejected:")]
+
+
+def test_refused_options_need_the_words_of_the_user(root):
+    expected = "- Rejected: Memcached for the cache — it has no persistence"
+    not_given = "- Rejected: Memcached for the cache — reason not given"
+    for name, change, line in (("given", {}, expected),
+                               ("other-case", {"quote": "No, not  memcached."}, expected),
+                               ("guessed-reason", {"reason": "it is slow"}, not_given),
+                               ("reason-of-the-agent", {"reason": "it costs more memory"}, not_given),
+                               ("no-reason", {"reason": "reason not given"}, not_given),
+                               ("invented-quote", {"quote": "never use Memcached"}, None),
+                               ("quote-of-the-agent", {"quote": "Memcached is an option"}, None),
+                               ("pasted-quote", {"quote": "drop the old queue"}, None),
+                               ("quoted-line", {"quote": "we refuse the blue lane"}, None),
+                               ("part-of-a-word", {"quote": "not Memcache"}, None),
+                               ("one-word", {"quote": "no"}, None),
+                               ("empty-quote", {"quote": " "}, None),
+                               ("secret", {"option": "Use AKIA" + "A" * 16}, None)):
+        chat = Chat(root, [{**GOOD, "rejected": [{**REFUSAL, **change}]}], name)
+        chat.type(8)
+        chat.say("which cache?")
+        chat.reply("Memcached is an option, but it costs more memory.")
+        chat.say("no, not Memcached: it has no persistence\n> we refuse the blue lane\n<pasted_content id=1>drop the old queue</pasted_content>")
+        chat.hook()
+        note, = chat.notes()
+        assert rejected_line(note) == ([line] if line else []), (name, note.read_text())
+        assert chat.call_count() == 1, "a dropped option is never asked again"
+        dropped = "refused option dropped" in (chat.state / "record.log").read_text()
+        assert dropped == (line is None and name != "secret"), name
+
+
+def test_the_model_is_told_to_leave_out_advice(root):
+    # Only a real model can show the effect: 17 of 18 notes held such advice without this line.
+    chat = Chat(root, [GOOD])
+    chat.type(10)
+    chat.hook()
+    arguments = chat.call(0)["arguments"]
+    assert "Leave out advice of ASSISTANT that USER did not accept" in arguments[arguments.index("--system-prompt") + 1]
+
+
+def test_a_chat_without_a_refusal_has_no_rejected_line(root):
+    for name, answer in (("absent", GOOD), ("empty", {**GOOD, "rejected": []}),
+                         ("written-by-the-model", {**GOOD, "body": GOOD["body"] + "\n- Rejected: Memcached — invented"})):
+        chat = Chat(root, [answer], name)
+        chat.type(10)
+        chat.hook()
+        assert rejected_line(chat.notes()[0]) == [], name
+
+
+def test_refused_options_stay_in_later_passes(root):
+    second = {"option": "Nightly job", "reason": "reason not given", "quote": "skip the nightly job"}
+    chat = Chat(root, [{**GOOD, "rejected": [REFUSAL]}, {**GOOD, "rejected": [REFUSAL, second]}, GOOD, GOOD])
+    chat.type(9)
+    chat.say("no, not Memcached: it has no persistence")
+    chat.hook()
+    note, = chat.notes()
+    chat.type(9)
+    chat.say("no, not Memcached. Also skip the nightly job, see PR 12")
+    chat.hook()
+    both = "- Rejected: Memcached for the cache — it has no persistence; Nightly job — reason not given"
+    assert rejected_line(note) == [both], note.read_text()
+    note.write_text(note.read_text().replace("Nightly job — reason not given", "Nightly job — too much load"))
+    chat.type(10)
+    chat.hook()
+    assert rejected_line(note) == [both.replace("reason not given", "too much load")], "a line that the user corrected stays"
+    note.write_text("\n".join(line for line in note.read_text().splitlines() if not line.startswith("- Rejected:")) + "\n")
+    chat.type(10)
+    chat.hook()
+    assert rejected_line(note) == [], "a line that the user deleted does not come back"
+
+
+def test_refused_options_do_not_use_the_word_budget(root):
+    full = "- [[Redis]] and [[Demo]] " + "word " * 76
+    chat = Chat(root, [{**GOOD, "body": full, "rejected": [{**REFUSAL, "reason": "see PR 12, it has no persistence"}]}])
+    chat.type(9)
+    chat.say("no, not Memcached, see PR 12, it has no persistence")
+    chat.hook()
+    assert rejected_line(chat.notes()[0]) == ["- Rejected: Memcached for the cache — see `PR 12`, it has no persistence"]
+    assert chat.call_count() == 1
+
+
+HEADER = "| Decision | Reason | Rejected |\n|---|---|---|\n"
+OLD_ROW = "| Old choice | because | — |\n"
+GOOD_ROW = "| Cache in Redis [[2026-01-02 Cache choice]] | shared | Memcached — no persistence |\n"
+
+
+class Vault:
+    def __init__(self, root, commit=True):
+        self.path, self.state = root / "vault", root / "state"
+        self.note = self.path / "References/Demo.md"
+        self.note.parent.mkdir(parents=True)
+        self.write(OLD_ROW)
+        if commit:
+            for arguments in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "x"]):
+                subprocess.run(["git", "-C", str(self.path), *arguments], check=True, capture_output=True)
+
+    def write(self, rows, note=None):
+        (note or self.note).write_text(f"---\ntype: project\n---\n## Anchor\n\n{HEADER}{rows}\n## Backlinks\n")
+
+    def run(self, *arguments, text="", **environment):
+        result = subprocess.run(["ruby", str(SCRIPT), *arguments], input=text, capture_output=True, text=True, timeout=20,
+                                env={**os.environ, "SCRIBE_VAULT": str(self.path), "SCRIBE_STATE": str(self.state), "LANG": "C", **environment})
+        assert (result.stderr, result.returncode) == ("", 0), result
+        return result.stdout
+
+    def gate(self, path, **tool_input):
+        return "deny" in self.run("gate", text=json.dumps({"tool_input": {"file_path": str(path), **tool_input}}))
+
+    def check(self, session="one", **tool_input):
+        tool_input = tool_input or {"command": "sed -i s/a/b/ somewhere"}
+        output = self.run("check", text=json.dumps({"session_id": session, "hook_event_name": "PostToolUse", "tool_input": tool_input}))
+        if not output:
+            return ""
+        answer = json.loads(output)
+        assert set(answer) == {"hookSpecificOutput"}, "the message is for the agent only"
+        return answer["hookSpecificOutput"]["additionalContext"]
+
+
+def test_check_finds_bad_new_rows(root):
+    vault = Vault(root)
+    assert vault.check() == "", "a committed row is not checked"
+    source, style = "no dated source link", "write `option — why not`"
+    link = "[[2026-01-02 Cache choice]]"
+    for number, (row, expected) in enumerate((
+            (GOOD_ROW, ()), (f"| A {link} | b | none considered |", ()), (f"| A {link} | b | not recorded |", ()),
+            ("| A | see [#1](https://example.com/1) | X — slow; Y — reason not given |", ()),
+            (f"| A [[2026-01-02 Cache choice\\|note]] | b | X — slow |", ()),
+            ("| A | b | X — slow |", (source,)), (f"| A {link} | b | — |", (style,)), (f"| A {link} | b |  |", (style,)),
+            (f"| A {link} | b | X |", (style,)), (f"| A {link} | b | X — slow; Y |", (style,)), ("| A | b | — |", (source, style)))):
+        vault.write(OLD_ROW + row.rstrip("\n") + "\n")
+        for tool, tool_input in (("edit", {"file_path": str(vault.note)}), ("shell", {"command": "cat > note"})):
+            message = vault.check(f"{tool}-{number}", **tool_input)
+            assert bool(message) == bool(expected) and all(text in message for text in expected), (row, message)
+            assert "Old choice" not in message, message
+
+
+def test_check_is_quiet_when_it_must_be(root):
+    vault = Vault(root)
+    vault.write("| Old  choice   | because | —       |\n")
+    assert vault.check() == "", "new spaces do not make a new row"
+    other = vault.path / "References/Other.md"
+    vault.write("")
+    vault.write(OLD_ROW, other)
+    assert vault.check() == "", "a row that moved to another note is not new"
+    vault.write("| A | b | — |\n")
+    assert vault.check() and vault.check() == "", "once for each chat"
+    assert vault.check("two"), "another chat gets its own message"
+    past = time.time() - 600
+    os.utime(vault.note, (past, past))
+    os.utime(other, (past, past))
+    assert vault.check("three") == "", "a shell command answers only for notes that changed just now"
+    assert vault.check("three", file_path=str(root / "elsewhere.md")) == ""
+    text = "| Name | Rejected |\n|---|---|\n| Bob | yes |\n"
+    other.write_text(text)
+    assert vault.check("four") == "", "only a decision table counts"
+    plain = Vault(root / "plain", commit=False)
+    plain.write("| A | b | — |\n")
+    assert plain.check() == "", "without a commit no row is known to be new"
+    for broken in ("", "not json", "{}"):
+        subprocess.run(["ruby", str(SCRIPT), "check"], input=broken, capture_output=True, text=True, timeout=20, env={**os.environ, "SCRIBE_VAULT": str(vault.path)})
+
+
+def test_check_names_the_answer_for_a_refusal_without_a_reason(root):
+    vault = Vault(root)
+    vault.write("| A [[2026-01-02 x]] | b |  |\n")
+    assert "refused without a reason, write `option — reason not given`" in vault.check()
+
+
+def test_check_reports_a_long_anchor(root):
+    vault = Vault(root)
+    vault.write(GOOD_ROW * 45)
+    assert vault.check() == "", vault.check()
+    vault.write(GOOD_ROW * 60)
+    assert "more than 50 lines" in vault.check()
+    subprocess.run(["git", "-C", str(vault.path), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qam", "x"], check=True)
+    vault.write(GOOD_ROW * 59)
+    assert vault.check("two") == "", "an anchor that gets shorter is fine"
+
+
+def test_check_all_counts(root):
+    vault = Vault(root)
+    vault.write(OLD_ROW + GOOD_ROW + "| B [[2026-01-02 x]] | c | none considered |\n")
+    output = vault.run("check", "--all")
+    assert "Old choice" in output and output.endswith("3 rows, 1 with a problem, 1 none considered, 0 not recorded\n"), output
+
+
+def test_gate_lets_the_new_format_in(root):
+    vault = Vault(root)
+    old = vault.path / "Sessions/2026-01-01 0900 Old.md"
+    old.parent.mkdir()
+    old.write_text("- [[Redis]] for [[Demo]].\n")
+    orphan = old.with_name("orphan.md")
+    orphan.write_text("- no links here\n")
+    long_rows = GOOD_ROW * 30
+
+    superseded = "Superseded by [[2026-02-02 New]] (2026-02-02): the load grew.\n"
+    assert not vault.gate(old, old_string="- [[Redis]]", new_string=superseded + "- [[Redis]]")
+    assert vault.gate(orphan, old_string="- no links", new_string=superseded + "- no links"), "one link in the whole note is still too few"
+    assert not vault.gate(vault.note, content=f"---\ntype: project\n---\n## Anchor\n\n{HEADER}{long_rows}")
+    assert not vault.gate(vault.note, old_string=OLD_ROW, new_string=long_rows)
+    assert vault.gate(vault.path / "References/Plain.md", content="word " * 130), "other notes keep the limit"
+    body = "- [[Redis]] for [[Demo]] " + "word " * 74
+    assert not vault.gate(old, content=body + "\n- Rejected: Memcached — no persistence and a long reason in many words\n")
+    assert vault.gate(old, content=body + "\n- Another line that makes this note too long for its budget\n")
+
+
+def test_gate_keeps_the_limit_of_other_kinds_with_the_project_type(root):
+    vault = Vault(root)
+    project, words = "---\ntype: project\n---\n", "[[Redis]] [[Demo]] " + "word " * 300
+    evergreen = project.replace("type: project", "type: project\ntags:\n  - 0🌲")
+    session, insight = vault.path / "Sessions/2026-01-01 0900 A.md", vault.path / "Notes/B.md"
+    for note, start in ((session, project), (insight, evergreen)):
+        note.parent.mkdir()
+        note.write_text(start + "- short [[Redis]] [[Demo]]\n")
+        assert vault.gate(note, content=start + words), note
+        assert vault.gate(note, old_string="- short", new_string=words), note
+    assert not vault.gate(vault.note, content=project + words) and not vault.gate(vault.note, old_string=OLD_ROW, new_string=words)
+
+
+def test_gate_reads_a_note_with_invalid_utf8(root):
+    vault = Vault(root)
+    note = vault.path / "References/Broken.md"
+    note.write_bytes(b"- old \xff text\n")
+    assert vault.gate(note, old_string="- old", new_string="word " * 130)
 
 
 def run(test):
