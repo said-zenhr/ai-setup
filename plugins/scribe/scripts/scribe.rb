@@ -351,6 +351,8 @@ RECORD_PROMPT = <<~PROMPT
   - projects: names copied exactly from PROJECTS that the chat is about, or an empty list.
   - body: at most #{BUDGETS['session'] - 10} words in 3 to 6 "- " bullets: what was asked, decided, done, and "Next:". No heading,
     no checkboxes, no preamble. Never write a password, token or key.
+    Leave out advice of ASSISTANT that USER did not accept, also as a detail of "Next:". USER "I paint the wall on Friday" and
+    ASSISTANT "use two coats" give "Next: paint the wall on Friday". Work that ASSISTANT did stays.
     Put at least 2 [[wikilinks]] in the body, with names from LINK TARGETS first, or people and tools in the chat.
     Every ticket, PR and page is a markdown link with its URL, like #{LINK_EXAMPLES}.
     When the chat does not give the URL, describe the thing in words without its number.

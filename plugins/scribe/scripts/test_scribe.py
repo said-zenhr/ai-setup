@@ -478,6 +478,15 @@ def test_refused_options_need_the_words_of_the_user(root):
         assert dropped == (line is None and name != "secret"), name
 
 
+def test_the_model_is_told_to_leave_out_advice(root):
+    # Only a real model can show the effect: 17 of 18 notes held such advice without this line.
+    chat = Chat(root, [GOOD])
+    chat.type(10)
+    chat.hook()
+    arguments = chat.call(0)["arguments"]
+    assert "Leave out advice of ASSISTANT that USER did not accept" in arguments[arguments.index("--system-prompt") + 1]
+
+
 def test_a_chat_without_a_refusal_has_no_rejected_line(root):
     for name, answer in (("absent", GOOD), ("empty", {**GOOD, "rejected": []}),
                          ("written-by-the-model", {**GOOD, "body": GOOD["body"] + "\n- Rejected: Memcached — invented"})):
