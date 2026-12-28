@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +21,7 @@ WORKER = "You are working inside Orca, a multi-agent IDE. You are a dispatched w
 class Chat:
     def __init__(self, root, answers, name="chat"):
         self.root, self.name, self.rows = root / name, name, []
+        self.event = "Stop"
         self.vault, self.state = self.root / "vault", self.root / "state"
         (self.vault / "Sessions").mkdir(parents=True)
         (self.vault / "Sessions/index.md").write_text("# Sessions\n\nNewest first.\n\n## 2020-01\n- [[old]] — old\n")
@@ -45,16 +47,26 @@ print(json.dumps({{"is_error": answer is None, "result": "limit", "structured_ou
         self.rows.append({"type": "user", "entrypoint": entrypoint, "message": {"role": "user", "content": content}, **fields})
         self.rows.append({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reply."}]}})
 
+    def reply(self, text):
+        self.rows.append({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}})
+
     def type(self, count, prefix=""):
         for number in range(count):
             self.say(f"{prefix}typed message {number}")
+
+    def record_on(self, event):
+        self.event = event
+        self.hook()
+
+    def chat_text(self, number):
+        return self.call(number)["input"].split("CHAT:\n")[1]
 
     def hook(self, command="record", **environment):
         transcript = self.root / "transcript.jsonl"
         transcript.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in self.rows))
         started = time.time()
         result = subprocess.run(
-            ["ruby", str(SCRIPT), command], input=json.dumps({"session_id": self.name, "transcript_path": str(transcript)}),
+            ["ruby", str(SCRIPT), command], input=json.dumps({"session_id": self.name, "transcript_path": str(transcript), "hook_event_name": self.event}),
             capture_output=True, text=True, timeout=60,
             env={**os.environ, "SCRIBE_VAULT": str(self.vault), "SCRIBE_STATE": str(self.state),
                  "CLAUDE_CODE_EXECPATH": str(self.claude), "LANG": "C", **environment})
@@ -253,6 +265,158 @@ def test_user_edits_survive(root):
     assert "second" in note.read_text() and "- Typed during the run." in note.read_text(), "the next typed message tries again"
 
 
+def test_compaction_and_exit_record_the_leftover(root):
+    for event in ("PreCompact", "SessionEnd"):
+        chat = Chat(root, [GOOD], event)
+        chat.event = event
+        chat.type(1)
+        chat.hook()
+        assert chat.call_count() == 0, "one new message is not enough"
+        chat.type(1)
+        chat.say("<command-name>/compact</command-name>")
+        chat.hook()
+        assert len(chat.notes()) == 1 and chat.call_count() == 1, f"{event} records 2 new messages, also after a command"
+        chat.type(1)
+        chat.hook()
+        assert chat.call_count() == 1, "only messages that are not recorded yet count"
+        chat.type(1)
+        chat.hook()
+        assert len(chat.notes()) == 1 and chat.call_count() == 2 and chat.call(1)["input"].count("USER:") == 2
+
+
+def test_facts_from_before_a_compaction_stay(root):
+    chat = Chat(root, [GOOD, {**GOOD, "description": "Second pass."}])
+    chat.type(8, prefix="early ")
+    chat.event = "PreCompact"
+    chat.hook()
+    assert len(chat.notes()) == 1 and "early typed message 0" in chat.call(0)["input"], "message 8 is recorded before the compaction"
+    chat.rows.append({"type": "system", "subtype": "compact_boundary"})
+    chat.say("This session continues from a summary.", isCompactSummary=True)
+    chat.type(2, prefix="late ")
+    chat.event = "Stop"
+    chat.hook()
+    second = chat.call(1)["input"]
+    assert len(chat.notes()) == 1 and "Moved the cache" in second and second.count("USER: late") == 2 and "USER: early" not in second, second
+
+
+def test_reply_after_a_compaction_in_the_middle_of_a_turn(root):
+    for event in ("Stop", "PreCompact", "SessionEnd"):
+        for name, first in (("noted", GOOD), ("nothing-yet", {"worth_recording": False})):
+            chat = Chat(root, [first, {**GOOD, "description": "Second pass."}], f"{event}-{name}")
+            chat.type(7)
+            chat.say("why is it slow")
+            chat.reply("I look at the logs.")
+            chat.record_on("PreCompact")
+            chat.reply("CAUSE: the pool size was 5.")
+            chat.record_on(event)
+            assert chat.call_count() == 2 and len(chat.notes()) == 1, (event, name, chat.call_count())
+            rest = chat.chat_text(1)
+            assert "USER: why is it slow\n\nASSISTANT: CAUSE" in rest and rest.count("USER:") == (1 if name == "noted" else 8), rest
+            for later in ("Stop", "PreCompact", "SessionEnd"):
+                chat.record_on(later)
+            assert chat.call_count() == 2, "a finished turn is not sent twice"
+            chat.type(2, prefix="late ")
+            chat.record_on("Stop")
+            assert len(chat.notes()) == 1 and chat.chat_text(2).count("USER:") == 2 and "CAUSE" not in chat.chat_text(2)
+
+
+def test_reply_after_a_compaction_goes_with_the_next_messages(root):
+    chat = Chat(root, [GOOD, {"worth_recording": False}, GOOD])
+    chat.type(8)
+    chat.record_on("PreCompact")
+    chat.reply("CAUSE: the pool size was 5.")
+    chat.type(2, prefix="late ")
+    chat.record_on("Stop")
+    assert chat.call_count() == 2 and "CAUSE" in chat.chat_text(1) and chat.chat_text(1).count("USER:") == 3
+    chat.type(2, prefix="last ")
+    chat.record_on("SessionEnd")
+    text = chat.chat_text(2)
+    assert "CAUSE" in text and text.count("USER:") == 5 and len(chat.notes()) == 1, "a rest that wrote nothing is sent again"
+
+
+def test_failed_run_keeps_the_rest_of_a_turn(root):
+    chat = Chat(root, [GOOD, None, GOOD])
+    chat.type(3)
+    chat.record_on("PreCompact")
+    chat.reply("CAUSE: the pool size was 5.")
+    chat.record_on("Stop")
+    chat.record_on("SessionEnd")
+    assert chat.call_count() == 3 and "CAUSE" in chat.chat_text(2) and chat.chat_text(2).count("USER:") == 1
+
+
+def test_text_after_a_normal_reply_waits_for_the_end(root):
+    chat = Chat(root, [GOOD])
+    chat.type(10)
+    chat.record_on("Stop")
+    chat.reply("CAUSE: the pool size was 5.")
+    chat.record_on("Stop")
+    assert chat.call_count() == 1, "a reply that a stop hook sends back must not start a run each time"
+    chat.record_on("SessionEnd")
+    assert chat.call_count() == 2 and "CAUSE" in chat.chat_text(1) and chat.chat_text(1).count("USER:") == 1
+
+
+def test_compaction_and_exit_ignore_chats_nobody_typed_in(root):
+    for event in ("PreCompact", "SessionEnd"):
+        for name, content, typed in (("automation", AUTOMATION, 0), ("mail", MAIL, 0), ("worker", WORKER, 12), ("person", FENCED + "hello", 0)):
+            chat = Chat(root, [GOOD], f"{event}-{name}")
+            chat.event = event
+            for _ in range(3):
+                chat.say(content, entrypoint="orca")
+            chat.type(typed)
+            chat.hook()
+            assert chat.call_count() == (1 if name == "person" else 0), (event, name)
+
+
+def test_exit_waits_for_the_run_in_progress(root):
+    chat = Chat(root, [GOOD, {**GOOD, "description": "Second pass."}])
+    chat.type(10)
+    with ThreadPoolExecutor(1) as pool:
+        run = pool.submit(chat.hook, FAKE_DELAY="1.5")
+        while chat.call_count() < 1:
+            time.sleep(0.05)
+        chat.type(2, prefix="last ")
+        chat.event = "SessionEnd"
+        chat.hook()
+        run.result()
+    assert chat.call_count() == 2 and "Second pass" in chat.notes()[0].read_text() and chat.call(1)["input"].count("USER:") == 2
+
+
+def test_long_chat_is_split_not_cut(root):
+    answers = [{"worth_recording": False}, *({**GOOD, "description": f"Pass {number}."} for number in range(2, 9))]
+    chat = Chat(root, answers)
+    for number in range(100):
+        chat.say(f"fact-{number:03d} " + "x" * 1500)
+    chat.hook()
+    inputs = [chat.call(number)["input"] for number in range(chat.call_count())]
+    assert len(inputs) == 3, len(inputs)
+    assert [sum(f"fact-{number:03d} " in text for text in inputs) for number in range(100)] == [1] * 100, "each message goes to the model once"
+    assert max(len(text.split("CHAT:")[1]) for text in inputs) < 61_000
+    assert len(chat.notes()) == 1 and "Pass 3" in chat.notes()[0].read_text()
+    assert "recorded in 3 parts" in (chat.state / "record.log").read_text()
+
+    long_message = Chat(root, [GOOD], "long-message")
+    long_message.type(9)
+    long_message.say("y" * 5000)
+    long_message.hook()
+    assert "1 long messages shortened" in (long_message.state / "record.log").read_text()
+
+
+def test_hooks_print_nothing_also_when_they_fail(root):
+    plugin = SCRIPT.parents[1]
+    hooks = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]
+    broken = root / "broken/scripts"
+    broken.mkdir(parents=True)
+    (broken / "scribe.rb").write_text("puts 'noise'; warn 'noise'; raise 'failure'")
+    environment = {**os.environ, "SCRIBE_VAULT": str(root), "SCRIBE_STATE": str(root / "state")}
+    for event in ("Stop", "PreCompact", "SessionEnd"):
+        command = hooks[event][0]["hooks"][0]["command"]
+        for folder, text, path in ((plugin, "{}", None), (plugin, "not json", None), (broken.parent, "{}", None),
+                                   (root / "missing", "{}", None), (plugin, "{}", "/nonexistent")):
+            result = subprocess.run(["/bin/sh", "-c", command], input=text, capture_output=True, text=True, timeout=20,
+                                    env={**environment, "CLAUDE_PLUGIN_ROOT": str(folder), **({"PATH": path} if path else {})})
+            assert (result.stdout, result.stderr, result.returncode) == ("", "", 0), (event, folder, text, result)
+
+
 def test_stop_hook_is_silent_quick_isolated_and_single(root):
     chat = Chat(root, [GOOD])
     chat.type(10)
@@ -279,11 +443,18 @@ def test_stop_hook_is_silent_quick_isolated_and_single(root):
 
 
 def run(test):
-    with tempfile.TemporaryDirectory() as directory:
-        test(Path(directory))
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            test(Path(directory))
+    except Exception as error:
+        print("FAILED", test.__name__, repr(error)[:300])
+        return False
     print("ok", test.__name__)
+    return True
 
 
 if __name__ == "__main__":
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(run, [test for name, test in list(globals().items()) if name.startswith("test_")]))
+        results = list(pool.map(run, [test for name, test in list(globals().items()) if name.startswith("test_")]))
+    print(f"{results.count(True)} passed, {results.count(False)} failed")
+    sys.exit(not all(results))
