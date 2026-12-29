@@ -92,7 +92,7 @@ class Chat:
         return len(list(self.calls.iterdir()))
 
 
-def update(*bullets, next="", description="The cache is in production.", **fields):
+def update(*bullets, next="none", description="The cache is in production.", **fields):
     return {"worth_recording": True, "description": description, "bullets": list(bullets), "next": next, **fields}
 
 
@@ -251,10 +251,38 @@ def test_updates_keep_every_earlier_line(root):
     chat.type(10)
     chat.hook()
     both = f"{first}\n\n## TIME\n- The load test passed.\n\n## TIME\n- Deployed to all servers.\n- The old cache is off."
-    assert body(note) == both, body(note)
+    assert body(note) == f"{both}\n- Next: none", body(note)
     chat.type(10)
     chat.hook()
     assert body(note) == f"{both}\n- Next: watch the memory" and chat.notes() == [note], body(note)
+
+
+def test_an_empty_next_keeps_the_old_next_line(root):
+    chat = Chat(root, [GOOD, update("The load test runs.", next=""), {"worth_recording": True, "description": "Later.", "bullets": ["It passed."]}])
+    chat.type(10)
+    chat.hook()
+    for expected in ("- The load test runs.", "- The load test runs.\n\n## TIME\n- It passed."):
+        chat.type(10)
+        chat.hook()
+        assert body(chat.notes()[0]) == f"- Moved the cache to [[Redis]] for [[Demo]].\n\n## TIME\n{expected}\n- Next: load test.", body(chat.notes()[0])
+    arguments = chat.call(1)["arguments"]
+    assert "next" in json.loads(arguments[arguments.index("--json-schema") + 1])["required"]
+
+
+def test_the_model_gets_what_a_full_description_needs(root):
+    chat = Chat(root, [GOOD, update("The load test passed.", description="Second note.")])
+    chat.type(10)
+    chat.hook()
+    first, = chat.notes()
+    first.write_text(first.read_text() + "- " + "mine " * 390 + "\n")
+    for _ in range(2):
+        chat.type(10)
+        chat.hook()
+    assert len(chat.notes()) == 2 and 'description: "The cache now lives in Redis."' in first.read_text()
+    arguments = chat.call(1)["arguments"]
+    assert "from its first part to its last" in arguments[arguments.index("--system-prompt") + 1]
+    assert "MAIN SUBJECT:" not in chat.call(1)["input"], "the first note has all of the chat"
+    assert 'MAIN SUBJECT:\ndescription: "The cache now lives in Redis."\n\nCHAT:' in chat.call(2)["input"], chat.call(2)["input"]
 
 
 def test_an_update_over_its_limit_goes_back_to_the_model(root):
@@ -267,7 +295,7 @@ def test_an_update_over_its_limit_goes_back_to_the_model(root):
         chat.type(10)
         chat.hook()
         assert chat.call_count() == 3 and reason in chat.call(2)["input"], (name, chat.call(chat.call_count() - 1)["input"])
-        assert body(chat.notes()[0]).endswith("- The load test passed."), name
+        assert body(chat.notes()[0]).endswith("- The load test passed.\n- Next: none"), name
 
 
 def test_two_parts_of_one_long_chat_are_a_note_and_its_update(root):
@@ -293,7 +321,7 @@ def test_a_false_line_is_marked_and_kept(root):
         chat.hook()
     assert body(note) == ("- Moved the cache to [[Redis]] for [[Demo]].\n- ~~The limit is 5 GB.~~ (replaced TIME)\n"
                           "- Rejected: Memcached for the cache — it has no persistence\n- My line.\n\n"
-                          "## TIME\n- ~~The limit is 9 GB.~~ (replaced TIME)\n\n## TIME\n- The limit is 12 GB."), body(note)
+                          "## TIME\n- ~~The limit is 9 GB.~~ (replaced TIME)\n\n## TIME\n- The limit is 12 GB.\n- Next: none"), body(note)
 
 
 def test_a_new_refusal_goes_to_the_first_part(root):
@@ -849,6 +877,14 @@ def test_gate_counts_a_session_note_in_parts(root):
     assert vault.gate(vault.path / "Notes/A.md", content=first + "".join(parts[:2])), "other notes have no parts"
     note.write_text(full)
     assert not vault.gate(note, old_string="nothing", new_string=parts[8]) and vault.gate(note, old_string="nothing", new_string=parts[8] + "more")
+
+
+def test_gate_runs_without_methods_of_a_newer_ruby(root):
+    vault = Vault(root)
+    old_ruby = root / "old_ruby.rb"
+    old_ruby.write_text("Enumerable.send(:undef_method, :filter_map)\n")
+    text = json.dumps({"tool_input": {"file_path": str(vault.path / "Sessions/2026-01-01 0900 A.md"), "content": "[[Redis]] [[Demo]] " + "word " * 90}})
+    assert "over word budget: 92/80" in vault.run("gate", text=text, RUBYOPT=f"-r{old_ruby}")
 
 
 def test_gate_keeps_the_limit_of_other_kinds_with_the_project_type(root):

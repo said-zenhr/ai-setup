@@ -94,8 +94,9 @@ def budget_problems(kind, body)
   # the Next line belongs to the full note, not to the last update
   counts += updates.map { |update| [word_count(update.lines.grep_v(NEXT_LINE).join), UPDATE_WORDS, "one update of a session note"] }
   counts << [word_count(body), FULL_NOTE_WORDS, "a full session note, start a second one and link both"] if updates.any?
-  counts.filter_map do |words, budget, name|
-    "over word budget: #{words}/#{budget} words for #{name} — distill, don't transcribe" if words > budget
+  # no filter_map here: the gate must also run with the system Ruby 2.6 of macOS
+  counts.select { |words, budget, _| words > budget }.map do |words, budget, name|
+    "over word budget: #{words}/#{budget} words for #{name} — distill, don't transcribe"
   end
 end
 
@@ -362,7 +363,7 @@ RECORD_SCHEMA = {
 }.freeze
 
 UPDATE_SCHEMA = {
-  type: "object", required: ["worth_recording"],
+  type: "object", required: %w[worth_recording next],
   properties: { worth_recording: { type: "boolean" }, description: { type: "string" },
                 bullets: { type: "array", maxItems: UPDATE_BULLETS, items: { type: "string" } }, next: { type: "string" },
                 replaced: { type: "array", items: { type: "string" } }, rejected: REJECTED_SCHEMA }
@@ -420,9 +421,10 @@ UPDATE_PROMPT = <<~PROMPT
     #{UPDATE_WORDS - 5} words in total. No "Next:" bullet. Use [[wikilinks]] for names from LINK TARGETS.
   #{BULLET_RULES}
     A plan, a proposal or a question is not a result: never write it as done.
-  - next: what is open now in the full chat, at most #{NEXT_WORDS - 5} words, without "Next:". Empty when nothing is open.
-  - description: one sentence about the full chat, CURRENT DESCRIPTION and CHAT together, at most 20 words, no ticket or
-    PR numbers.
+  - next: what is open now in the full chat, at most #{NEXT_WORDS - 5} words, without "Next:". Write "none" when nothing is open.
+  - description: one sentence that helps USER find this note later, at most 25 words, no ticket or PR numbers. Name the main
+    results of CURRENT NOTE from its first part to its last and of CHAT, each in a few words. The newest part is not more
+    important than the others. No open steps. When MAIN SUBJECT is given, begin with that subject in 2 to 6 words.
   - replaced: the lines of CURRENT NOTE that one of your bullets makes false or out of date, each copied as a whole. Example: a
     line says "waits for", "blocked" or "not sent yet" and CHAT shows that it is over. The bullet says what is true now.
     Leave out a line that is still true or true in part.
@@ -657,6 +659,14 @@ def with_replaced_lines(body, replaced, user_lines)
   end.join("\n")
 end
 
+# The new Next line, or the old one of the recorder when the model gave none.
+def next_line_of(draft, body, user_lines)
+  next_step = one_line(draft["next"].to_s).sub(/\ANext:\s*/i, "")
+  return "- Next: #{next_step}" unless next_step.empty?
+
+  (filled_lines(body).grep(NEXT_LINE) - user_lines).last.to_s
+end
+
 # The full note has one Next line, at its end. One that the user wrote stays, and then there is no other.
 def with_next_line(body, next_line, user_lines)
   lines = body.lines(chomp: true).reject { |line| line.match?(NEXT_LINE) && !user_lines.include?(line.rstrip) }
@@ -687,7 +697,7 @@ end
 # Adds the draft below the old lines. Returns the note that later updates go to.
 def update_note(note, text, draft, refusals, user_lines, keep_description)
   old = with_replaced_lines(body_of(text), draft["replaced"], user_lines)
-  next_line = draft["next"].to_s.strip.empty? ? "" : "- Next: #{one_line(draft['next']).sub(/\ANext:\s*/i, '')}"
+  next_line = next_line_of(draft, old, user_lines)
   body = with_next_line([old.rstrip, draft["added"]].reject(&:empty?).join("\n\n"), next_line, user_lines)
   if word_count(body) > FULL_NOTE_WORDS && !draft["added"].empty?
     return start_second_note(note, text, old, draft, refusals, next_line, user_lines)
@@ -822,6 +832,13 @@ def record_session(id, chat, count, state)
   { "recorded" => count }
 end
 
+# A second note does not hold the first results of the chat, so the model gets the description of the note before it.
+def main_subject_of(note, text)
+  earlier = text[/^Continues \[\[(.+)\]\]\.$/, 1] or return
+  path = File.join(File.dirname(note), "#{earlier}.md")
+  File.read(path)[DESCRIPTION_LINE] if File.exist?(path)
+end
+
 # Returns the state changes, or nil when the note must stay as it is.
 def record_part(id, turns, state)
   note = state["note"]
@@ -832,10 +849,11 @@ def record_part(id, turns, state)
   user_lines = text ? user_lines_of(text, state) : []
   # the state holds the recorder's own last description, so one that the user changed stays in every later pass
   keep_description = text && text[DESCRIPTION_LINE] != state["description"]
+  main_subject = text && main_subject_of(note, text)
   input = "PROJECTS:\n#{project_names.join("\n")}\n\nLINK TARGETS:\n" \
           "#{Dir[File.join(VAULT, 'References', '*.md')].map { |path| "[[#{File.basename(path, '.md')}]]" }.join(' ')}\n\n" \
           "#{"CURRENT DESCRIPTION:\n#{text[DESCRIPTION_LINE]}\n\nCURRENT NOTE:\n#{body_of(text).strip}\n\n" if note}" \
-          "CHAT:\n#{turns.join("\n\n")}"
+          "#{"MAIN SUBJECT:\n#{main_subject}\n\n" if main_subject}CHAT:\n#{turns.join("\n\n")}"
   draft = draft_note(input, text) or return
   return {} unless draft["worth_recording"]
 

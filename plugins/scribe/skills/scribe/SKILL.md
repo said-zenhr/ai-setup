@@ -48,8 +48,9 @@ line, `- Rejected: option — why not; option — why not`. This line is not cou
 To update a session note, never rewrite or shorten its old lines:
 - Add the new results below them, under a heading `## YYYY-MM-DD HH:MM`: at most 3
   bullets and 40 words.
-- Replace the `description` so that it covers the full chat, the one `- Next:` line at
-  the end, and `generated`. Keep the file name, because links use it.
+- Replace the `description` so that it covers the full note and not only the newest
+  part, the one `- Next:` line at the end, and `generated`. Keep the file name, because
+  links use it. In a second note, the description begins with the main subject of the chat.
 - An old line is now false: keep it as `- ~~old line~~ (replaced YYYY-MM-DD HH:MM)` and
   write what is true now in a new bullet.
 - The full note would go over 400 words: start a second note with the first line
