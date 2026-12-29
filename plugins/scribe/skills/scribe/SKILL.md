@@ -11,8 +11,8 @@ Vault: `~/Desktop/workspace/vault`. Engine: `${CLAUDE_PLUGIN_ROOT}/scripts/scrib
 
 30 words that say it beat 200 that pad it. Declarative titles. No preamble,
 no "In this meeting we discussed". Bullet fragments fine. The gate hook
-DENIES over-budget notes (session 80w, meeting 100w, evergreen 150w) and any
-note with <2 wikilinks — don't fight it, distill.
+DENIES over-budget notes (session 80w, then 40w for each update, meeting 100w,
+evergreen 150w) and any note with <2 wikilinks — don't fight it, distill.
 
 ## Before writing ANY note
 
@@ -43,7 +43,19 @@ verified: false
 
 Session log → `Sessions/YYYY-MM-DD HHmm <topic>.md`: what was asked, decided,
 rejected and why, built, next steps. ≤80 words. Write what the user refused in one
-line, `- Rejected: option — why not; option — why not`. This line is not counted. Update `Sessions/index.md` (one line per note)
+line, `- Rejected: option — why not; option — why not`. This line is not counted.
+
+To update a session note, never rewrite or shorten its old lines:
+- Add the new results below them, under a heading `## YYYY-MM-DD HH:MM`: at most 3
+  bullets and 40 words.
+- Replace the `description` so that it covers the full chat, the one `- Next:` line at
+  the end, and `generated`. Keep the file name, because links use it.
+- An old line is now false: keep it as `- ~~old line~~ (replaced YYYY-MM-DD HH:MM)` and
+  write what is true now in a new bullet.
+- The full note would go over 400 words: start a second note with the first line
+  `Continues [[first note]].`, and end the first one with `Continued in [[second note]].`
+
+Update `Sessions/index.md` (one line per note)
 and append one line to `Sessions/log.md`.
 
 Evergreen insight → `Notes/<declarative sentence>.md`, tag `0🌲`,
@@ -114,8 +126,8 @@ User says "I met my manager about X, we decided Y, I need to research Z":
 ## Automatic session note
 
 The plugin records a chat by itself after every 10 messages the user typed, and
-later passes update the same note. It also records before a compaction and at the
-end of the chat, when 2 or more typed messages are not recorded yet. A reply that
+later passes add to the same note in the shape above and never rewrite its old
+lines. It also records before a compaction and at the end of the chat, when 2 or more typed messages are not recorded yet. A reply that
 comes after a compaction in the middle of a turn goes to the same note in a later
 pass. It runs in the background: never ask the user whether to record, and never
 announce it.
@@ -130,4 +142,6 @@ announce it.
   their own typed words. Without a typed reason it writes `reason not given`.
 - It writes only the session note and its lines in `index.md` and `log.md`. Project
   anchors, todos and evergreen notes stay your job.
+- When the model fails the budget or link rules twice, the script corrects the draft
+  itself. If that fails too, nothing is written and the next event tries again.
 - Results and failures: `~/.claude/scribe/record.log`.
