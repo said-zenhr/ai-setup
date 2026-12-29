@@ -185,6 +185,8 @@ def test_a_note_that_is_rejected_twice_keeps_its_results(root):
     long_body = "- [[Redis]] and [[Demo]] " + "word " * 74 + "\n- The queue is empty now.\n- Next: load test."
     for name, change, reason, expected in (
             ("long", {"body": long_body}, "over word budget", long_body.replace(" \n- The", "\n\n## TIME\n- The")),
+            ("next-too-long", {"body": long_body.replace("word " * 74, "word " * 70)}, "over word budget",
+             long_body.replace("word " * 74 + "\n", "word " * 69 + "word\n\n## TIME\n")),
             ("bare", {"body": "- [[Redis]] in [[Demo]], see PR 12."}, "unlinked references", "- [[Redis]] in [[Demo]], see `PR 12`."),
             ("secret", {"body": f"- [[Redis]] in [[Demo]].\n- It uses {secret}"}, "secret", "- [[Redis]] in [[Demo]]."),
             ("number-in-title", {"title": "Cache moved in PR 12"}, "title or description has", GOOD["body"])):
@@ -244,6 +246,7 @@ def test_updates_keep_every_earlier_line(root):
     request = chat.call(1)
     assert "CURRENT DESCRIPTION:\ndescription: \"The cache now lives in Redis.\"" in request["input"], request["input"]
     schema = json.loads(request["arguments"][request["arguments"].index("--json-schema") + 1])
+    assert "finishes, answers or changes something" in request["arguments"][request["arguments"].index("--system-prompt") + 1]
     assert "body" not in schema["properties"] and schema["properties"]["bullets"]["maxItems"] == 3, "the model must not write the old lines again"
     chat.type(10)
     chat.hook()
